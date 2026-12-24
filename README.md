@@ -1,6 +1,6 @@
 # GOLDEN AGE OF STUDIOS
 
-**GOLDEN AGE OF STUDIOS** is an early desktop application foundation for Golden Age Interactive's film, television, and animation production workflow. Its current beta-development scope is persistent project management, user-defined runtimes, and local Ollama screenplay/production planning.
+**GOLDEN AGE OF STUDIOS** is Golden Age Interactive's film, television, and animation production platform. This early desktop application foundation currently focuses on persistent project management, user-defined runtimes, and local Ollama screenplay/production planning.
 
 The interface follows the company's black-and-metallic-gold identity. Neonverse crimson is reserved as a secondary accent.
 
