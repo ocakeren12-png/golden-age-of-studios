@@ -3,6 +3,7 @@ from __future__ import annotations
 import queue
 import threading
 import tkinter as tk
+from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from .duration import parse_duration
@@ -34,6 +35,15 @@ class StudiosApp:
         self.root.geometry("1240x820")
         self.root.minsize(1000, 680)
         self.root.configure(bg=COLORS["background"])
+        icon_path = Path(__file__).resolve().parent.parent.parent / "assets" / "golden-age-of-studios-icon-256.png"
+        if icon_path.exists():
+            try:
+                self.app_icon = tk.PhotoImage(file=str(icon_path))
+                self.root.iconphoto(True, self.app_icon)
+            except tk.TclError:
+                self.app_icon = None
+        else:
+            self.app_icon = None
 
         self.store = ProjectStore()
         self.settings_store = SettingsStore()
@@ -67,6 +77,18 @@ class StudiosApp:
 
         brand = tk.Frame(sidebar, bg=COLORS["surface"])
         brand.pack(fill="x", padx=22, pady=(28, 30))
+        logo_path = Path(__file__).resolve().parent.parent.parent / "assets" / "golden-age-of-studios-icon-256.png"
+        if logo_path.exists():
+            try:
+                self.brand_logo = tk.PhotoImage(file=str(logo_path))
+                self.brand_logo_display = self.brand_logo.subsample(2)
+                tk.Label(
+                    brand,
+                    image=self.brand_logo_display,
+                    bg=COLORS["surface"],
+                ).pack(anchor="w", pady=(0, 10))
+            except tk.TclError:
+                self.brand_logo = None
         tk.Label(
             brand,
             text="GOLDEN AGE",
