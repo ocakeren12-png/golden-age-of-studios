@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from .media import MediaError, export_concatenated_production, probe_media
+from .models import Project, Scene
+from .project_store import ProjectStore
+from .video_providers import VideoProvider, VideoProviderError
+
+
+class ProductionError(RuntimeError):
+    pass
+
+
+class ProductionEngine:
+    def __init__(self, store: ProjectStore) -> None:
+        self.store = store
+
+    def generate_and_export(
+        self,
+        project: Project,
+        provider: VideoProvider,
+        *,
+        width: int = 1920,
+        height: int = 1080,
+        frame_rate: int = 24,
+    ) -> Path:
+        if project.plan is None:
+            raise ProductionError("The project has no production plan.")
+
+        project_dir = self.store.root / "_media" / project.project_id
+        scene_dir = project_dir / "scenes"
+        project_dir.mkdir(parents=True, exist_ok=True)
+        scene_dir.mkdir(parents=True, exist_ok=True)
+
+        actual_planned_duration = sum(scene.duration_seconds for scene in project.plan.scenes)
+        if actual_planned_duration != project.spec.duration_seconds:
+            raise ProductionError(
+                "The scene plan runtime does not match the requested runtime."
+            )
+
+        project.state = "generating"
+        project.error = ""
+        self.store.save(project)
+
+        ordered_clips: list[Path] = []
+        for scene in project.plan.scenes:
+            existing = project.generated_clips.get(scene.scene_id)
+            if existing:
+                clip = Path(existing)
+                if clip.is_file():
+                    try:
+                        info = probe_media(clip)
+                        if not info.has_video:
+                            raise MediaError("Saved clip contains no video.")
+                        if abs(info.duration - scene.duration_seconds) > 0.10:
+                            raise MediaError(
+                                f"Saved clip runtime mismatch for {scene.scene_id}: "
+                                f"{info.duration:.3f}s actual, "
+                                f"{scene.duration_seconds}s planned."
+                            )
+                        ordered_clips.append(clip)
+                        continue
+                    except MediaError:
+                        project.generated_clips.pop(scene.scene_id, None)
+                        self.store.save(project)
+
+            try:
+                clip = provider.generate_scene(project, scene, scene_dir)
+            except (VideoProviderError, OSError) as error:
+                project.state = "failed"
+                project.error = f"Scene {scene.scene_id} failed: {error}"
+                self.store.save(project)
+                raise ProductionError(project.error) from error
+
+            if not clip.is_file():
+                project.state = "failed"
+                project.error = f"Scene {scene.scene_id} returned no media file."
+                self.store.save(project)
+                raise ProductionError(project.error)
+            try:
+                info = probe_media(clip)
+                if not info.has_video:
+                    raise MediaError("Generated clip contains no video.")
+                if abs(info.duration - scene.duration_seconds) > 0.10:
+                    raise MediaError(
+                        f"Generated clip runtime mismatch for {scene.scene_id}: "
+                        f"{info.duration:.3f}s actual, "
+                        f"{scene.duration_seconds}s planned."
+                    )
+            except MediaError as error:
+                project.state = "failed"
+                project.error = f"Scene {scene.scene_id} failed validation: {error}"
+                self.store.save(project)
+                raise ProductionError(project.error) from error
+
+            project.generated_clips[scene.scene_id] = str(clip)
+            self.store.save(project)
+            ordered_clips.append(clip)
+
+        output_path = project_dir / "GOLDEN_AGE_OF_STUDIOS_FINAL.mp4"
+        project.state = "assembling"
+        self.store.save(project)
+        try:
+            export_info = export_concatenated_production(
+                ordered_clips,
+                output_path,
+                requested_duration=float(project.spec.duration_seconds),
+                width=width,
+                height=height,
+                frame_rate=frame_rate,
+            )
+        except MediaError as error:
+            project.state = "failed"
+            project.error = f"Final export failed validation: {error}"
+            self.store.save(project)
+            raise ProductionError(project.error) from error
+
+        project.export_path = str(output_path)
+        project.state = "completed"
+        project.error = ""
+        self.store.save(project)
+        return output_path

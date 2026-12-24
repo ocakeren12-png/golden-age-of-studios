@@ -17,11 +17,13 @@ The interface follows the company's black-and-metallic-gold identity. Neonverse 
 - Ollama connectivity/model checks and actual local `/api/tags` and `/api/chat` calls.
 - Scene-plan validation that rejects a plan unless scene durations sum to the requested runtime.
 - A provider-plugin discovery contract for future real video-generation integrations.
+- FFmpeg media probing and normalized MP4 concatenation.
+- Character-stable basic dialogue synthesis through espeak-ng/espeak.
 - Unit tests and a Windows/macOS/Linux test workflow.
 
 ## Important limitations
 
-This checkout **does not yet generate video or audio, assemble/export a film, or produce installers**. No video-generation provider integration has been verified or installed, and no FFmpeg executable is present in the development environment. Reference image paths can be selected but are not yet sent to a generation model. The application never substitutes placeholder footage or marks a plan complete as a finished production. `START PRODUCTION` currently saves the request, attempts real Ollama planning, and clearly reports that footage generation is unavailable.
+This checkout **does not yet generate finished productions or produce installers**. It now includes a real FFmpeg probing, normalization, concatenation, and exact-runtime validation engine plus basic espeak-ng dialogue synthesis, but no video-generation provider integration has been verified or installed. Reference image paths can be selected but are not yet sent to a generation model. The application never substitutes placeholder footage or marks a plan complete as a finished production. `START PRODUCTION` saves the request, attempts real Ollama planning, and clearly reports when footage generation is unavailable.
 
 The company website repository was readable through GitHub, but direct website access failed due to DNS resolution in this environment. The development repository is under the currently authorized `ocakeren12-png` account; it is not under the company's `Zarcan007` account.
 

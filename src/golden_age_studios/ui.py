@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import queue
+import shutil
 import threading
 import tkinter as tk
 from pathlib import Path
@@ -203,10 +204,12 @@ class StudiosApp:
         )
         recent = self.store.list_projects()
         planned = sum(project.state == "planned" for project in recent)
+        ffmpeg_ready = bool(shutil.which("ffmpeg"))
         panel = self._card(
             self.content,
             "Production status",
             f"{len(recent)} saved projects  •  {planned} with a saved scene plan\n"
+            f"FFmpeg export engine: {'ready' if ffmpeg_ready else 'missing'}\n"
             "Video generation is not enabled until a real provider integration is installed.",
         )
         panel.pack(fill="x", padx=36, pady=(6, 14))

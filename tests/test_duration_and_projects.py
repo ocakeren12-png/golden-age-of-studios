@@ -1,8 +1,12 @@
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
+from golden_age_studios.audio import synthesize_dialogue
 from golden_age_studios.duration import parse_duration
+from golden_age_studios.media import MediaError, export_concatenated_production
 from golden_age_studios.models import Project, ProductionPlan, ProductionSpec, Scene
 from golden_age_studios.project_store import ProjectStore
 
@@ -44,6 +48,92 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(resumed.plan.scenes[0].duration_seconds, 90 * 60)
         self.assertEqual(resumed.generated_clips, {"scene-1": "media/scene-1.mp4"})
         self.assertEqual(resumed.state, "planned")
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is required")
+class MediaExportTests(unittest.TestCase):
+    def test_real_media_is_exported_and_verified_at_requested_runtime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            clips = []
+            for index in range(2):
+                clip = root / f"clip-{index}.mp4"
+                subprocess.run([
+                    "ffmpeg",
+                    "-y",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=0x202020:s=320x180:r=24:d=1",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "anullsrc=channel_layout=stereo:sample_rate=48000",
+                    "-shortest",
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-c:a",
+                    "aac",
+                    str(clip),
+                ], check=True)
+                clips.append(clip)
+
+            output = root / "production.mp4"
+            info = export_concatenated_production(
+                clips,
+                output,
+                requested_duration=2.0,
+                width=320,
+                height=180,
+                frame_rate=24,
+            )
+            self.assertTrue(output.is_file())
+            self.assertAlmostEqual(info.duration, 2.0, delta=0.10)
+            self.assertEqual((info.width, info.height), (320, 180))
+            self.assertAlmostEqual(info.frame_rate, 24.0, delta=0.10)
+
+    def test_export_rejects_wrong_generated_runtime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            clip = root / "short.mp4"
+            subprocess.run([
+                "ffmpeg",
+                "-y",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=0x202020:s=320x180:r=24:d=1",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                str(clip),
+            ], check=True)
+            with self.assertRaises(MediaError):
+                export_concatenated_production(
+                    [clip],
+                    root / "wrong.mp4",
+                    requested_duration=5.0,
+                    width=320,
+                    height=180,
+                    frame_rate=24,
+                )
+
+
+@unittest.skipUnless(shutil.which("espeak-ng") or shutil.which("espeak"), "Speech engine is required")
+class DialogueAudioTests(unittest.TestCase):
+    def test_character_dialogue_produces_real_wav_audio(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "mara.wav"
+            result = synthesize_dialogue("Mara", "I found the signal.", output)
+            self.assertTrue(result.is_file())
+            self.assertGreater(result.stat().st_size, 44)
 
 
 if __name__ == "__main__":

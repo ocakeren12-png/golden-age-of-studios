@@ -66,6 +66,7 @@ class Project:
     plan: ProductionPlan | None = None
     generated_clips: dict[str, str] = field(default_factory=dict)
     error: str = ""
+    export_path: str = ""
 
     @classmethod
     def create(cls, title: str, spec: ProductionSpec) -> Project:
@@ -100,4 +101,5 @@ class Project:
             plan=plan,
             generated_clips=dict(data.get("generated_clips", {})),
             error=data.get("error", ""),
+            export_path=data.get("export_path", ""),
         )
