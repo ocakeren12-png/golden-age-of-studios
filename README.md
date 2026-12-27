@@ -20,6 +20,7 @@ The interface follows the company's black-and-metallic-gold identity. Neonverse 
 - Scene-plan validation that rejects plans unless every scene duration exactly covers the requested runtime.
 - FFmpeg probing, normalization, concatenation, and exact output-runtime validation.
 - Character-specific espeak-ng/espeak dialogue synthesis with deterministic voice variation.
+- Real local scene rendering with FFmpeg, optional reference-image motion, scene text, ambience, and synthesized dialogue.
 - Provider plugin discovery plus an explicit ComfyUI integration contract.
 - Cross-platform test and release workflows for Windows `.exe`, macOS `.dmg`, Linux `.AppImage`, and Linux `.deb`.
 

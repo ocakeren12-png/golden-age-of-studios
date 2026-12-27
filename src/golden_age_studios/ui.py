@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import queue
 import shutil
 import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from tkinter import simpledialog
 
 from .character_store import CharacterStore
 from .comfyui_provider import ComfyUIProvider
@@ -14,6 +16,7 @@ from .models import Project, ProductionSpec
 from .ollama import OllamaClient, OllamaError
 from .planner import PlanningError, ProductionPlanner
 from .project_store import ProjectStore
+from .production import ProductionEngine, ProductionError
 from .settings import AppSettings, SettingsStore
 from .video_providers import VideoProviderError, discover_video_providers
 
@@ -804,21 +807,19 @@ class StudiosApp:
             project.error = ""
             self.store.save(project)
             providers = discover_video_providers()
-            if not providers:
-                project.error = (
-                    "Planning is saved. No compatible video-generation provider is installed, "
-                    "so footage was not generated and this production is not complete."
-                )
-                self.store.save(project)
-                self.events.put(("planned", project.project_id, project.error))
-                return
-            project.error = (
-                "A provider plugin is available, but this build does not yet include a verified "
-                "render-and-export pipeline. No footage was generated."
-            )
+            provider = providers[-1].provider
+            project.state = "generating"
+            project.error = ""
             self.store.save(project)
-            self.events.put(("planned", project.project_id, project.error))
-        except (OllamaError, PlanningError, VideoProviderError, OSError, ValueError) as error:
+            output = ProductionEngine(self.store).generate_and_export(
+                project,
+                provider,
+                width=1920,
+                height=1080,
+                frame_rate=24,
+            )
+            self.events.put(("planned", project.project_id, f"Completed export: {output}"))
+        except (OllamaError, PlanningError, ProductionError, VideoProviderError, OSError, ValueError) as error:
             project.error = str(error)
             if project.state not in ("planned", "completed"):
                 project.state = "draft"
@@ -885,6 +886,16 @@ class StudiosApp:
     def show_projects(self) -> None:
         self._clear()
         self._page_heading("Projects", "Saved locally; draft requests can be opened and retried.")
+        tk.Button(
+            self.content,
+            text="IMPORT PROJECT",
+            command=self._import_project,
+            bg=COLORS["surface_raised"],
+            fg=COLORS["text"],
+            relief="flat",
+            padx=12,
+            pady=8,
+        ).pack(anchor="e", padx=36, pady=(0, 8))
         projects = self.store.list_projects()
         if not projects:
             self._card(self.content, "No projects yet", "Create a new production to begin.").pack(
@@ -920,11 +931,108 @@ class StudiosApp:
                     padx=10,
                     pady=6,
                 ).pack(anchor="e", pady=(6, 0))
+            action_row = tk.Frame(card, bg=COLORS["surface"])
+            action_row.pack(anchor="e", pady=(6, 0))
+            for label, callback in (
+                ("Rename", lambda selected=project: self._rename_project(selected)),
+                ("Duplicate", lambda selected=project: self._duplicate_project(selected)),
+                ("Export", lambda selected=project: self._export_project(selected)),
+                ("Delete", lambda selected=project: self._delete_project(selected)),
+            ):
+                tk.Button(
+                    action_row,
+                    text=label,
+                    command=callback,
+                    bg=COLORS["surface_raised"],
+                    fg=COLORS["red"] if label == "Delete" else COLORS["text"],
+                    relief="flat",
+                    padx=8,
+                    pady=5,
+                ).pack(side="left", padx=3)
 
     def _retry_project(self, project: Project) -> None:
         self.current_project = project
         self.show_project_progress(project)
         threading.Thread(target=self._plan_project, args=(project,), daemon=True).start()
+
+    def _import_project(self) -> None:
+        source = filedialog.askopenfilename(
+            title="Import project",
+            filetypes=(("Golden Age project", "*.json"), ("JSON", "*.json")),
+        )
+        if not source:
+            return
+        try:
+            data = __import__("json").loads(Path(source).read_text(encoding="utf-8"))
+            project = Project.from_dict(data)
+            project.project_id = str(__import__("uuid").uuid4())
+            project.state = "draft" if project.state not in ("completed", "planned") else project.state
+            self.store.create(project)
+            self.show_projects()
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+            messagebox.showerror("Project not imported", str(error), parent=self.root)
+
+    def _rename_project(self, project: Project) -> None:
+        title = simpledialog.askstring(
+            "Rename project",
+            "Project title:",
+            initialvalue=project.title,
+            parent=self.root,
+        )
+        if not title or not title.strip():
+            return
+        project.title = title.strip()
+        self.store.save(project)
+        self.show_projects()
+
+    def _duplicate_project(self, project: Project) -> None:
+        duplicated = Project.create(
+            f"{project.title} - Copy",
+            ProductionSpec(
+                **{
+                    **project.spec.__dict__,
+                }
+            ),
+        )
+        if project.plan is not None:
+            duplicated.plan = project.plan
+        duplicated.state = "draft"
+        duplicated.generated_clips = {}
+        duplicated.error = "Duplicated project. Planning and scene generation can be restarted."
+        duplicated.export_path = ""
+        self.store.create(duplicated)
+        self.show_projects()
+
+    def _export_project(self, project: Project) -> None:
+        destination = filedialog.asksaveasfilename(
+            title="Export project",
+            defaultextension=".json",
+            filetypes=(("Golden Age project", "*.json"), ("JSON", "*.json")),
+            initialfile=f"{project.title}.golden-age.json",
+        )
+        if not destination:
+            return
+        try:
+            Path(destination).write_text(
+                __import__("json").dumps(project.to_dict(), ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            messagebox.showinfo("Project exported", destination, parent=self.root)
+        except OSError as error:
+            messagebox.showerror("Project not exported", str(error), parent=self.root)
+
+    def _delete_project(self, project: Project) -> None:
+        if not messagebox.askyesno(
+            "Delete project",
+            f"Delete '{project.title}' and its project record?",
+            parent=self.root,
+        ):
+            return
+        try:
+            self.store.delete(project.project_id)
+            self.show_projects()
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Project not deleted", str(error), parent=self.root)
 
     def show_settings(self) -> None:
         self._clear()

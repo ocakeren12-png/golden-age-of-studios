@@ -10,6 +10,8 @@ from golden_age_studios.media import MediaError, export_concatenated_production
 from golden_age_studios.models import Project, ProductionPlan, ProductionSpec, Scene
 from golden_age_studios.project_store import ProjectStore
 from golden_age_studios.character_store import CharacterStore
+from golden_age_studios.local_provider import LocalCinematicProvider
+from golden_age_studios.media import probe_media
 
 
 class DurationTests(unittest.TestCase):
@@ -167,6 +169,34 @@ class DialogueAudioTests(unittest.TestCase):
             result = synthesize_dialogue("Mara", "I found the signal.", output)
             self.assertTrue(result.is_file())
             self.assertGreater(result.stat().st_size, 44)
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is required")
+class LocalProviderTests(unittest.TestCase):
+    def test_local_provider_generates_verified_audio_video_scene(self):
+        with tempfile.TemporaryDirectory() as directory:
+            spec = ProductionSpec(
+                prompt="A complete local test story.",
+                duration_seconds=2,
+                production_type="Film",
+                visual_style="Cinematic",
+            )
+            project = Project.create("Local Scene Test", spec)
+            scene = Scene(
+                scene_id="scene-1",
+                description="A title card for the opening scene.",
+                duration_seconds=2,
+                dialogue=[],
+            )
+            output = LocalCinematicProvider().generate_scene(
+                project,
+                scene,
+                Path(directory),
+            )
+            self.assertTrue(output.is_file())
+            info = probe_media(output)
+            self.assertTrue(info.has_video)
+            self.assertAlmostEqual(info.duration, 2.0, delta=0.15)
 
 
 if __name__ == "__main__":

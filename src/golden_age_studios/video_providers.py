@@ -26,11 +26,15 @@ class ProviderInfo:
 
 
 def discover_video_providers() -> list[ProviderInfo]:
+    from .local_provider import LocalCinematicProvider
+
+    providers: list[ProviderInfo] = [
+        ProviderInfo(name="Local cinematic renderer", provider=LocalCinematicProvider())
+    ]
     try:
         candidates = entry_points(group="golden_age_studios.video_providers")
     except TypeError:
         candidates = entry_points().get("golden_age_studios.video_providers", [])
-    providers = []
     for candidate in candidates:
         try:
             provider = candidate.load()()

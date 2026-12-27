@@ -58,6 +58,13 @@ class ProjectStore:
                 continue
         return sorted(projects, key=lambda project: project.created_at, reverse=True)
 
+    def delete(self, project_id: str) -> None:
+        path = self._path_for(project_id)
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            return
+
     def _path_for(self, project_id: str) -> Path:
         if not project_id or any(character not in "0123456789abcdef-" for character in project_id.lower()):
             raise ValueError("Invalid project ID.")
