@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+APPDIR="$ROOT/dist/AppDir"
+rm -rf "$APPDIR"
+mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+cp -a "$ROOT/dist/golden-age-of-studios/." "$APPDIR/usr/bin/"
+ln -sf usr/bin/golden-age-of-studios/golden-age-of-studios "$APPDIR/AppRun"
+cp "$ROOT/packaging/linux/golden-age-of-studios.desktop" "$APPDIR/golden-age-of-studios.desktop"
+cp "$ROOT/packaging/linux/golden-age-of-studios.desktop" "$APPDIR/usr/share/applications/golden-age-of-studios.desktop"
+cp "$ROOT/assets/golden-age-of-studios-icon-256.png" "$APPDIR/golden-age-of-studios.png"
+cp "$ROOT/assets/golden-age-of-studios-icon-256.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/golden-age-of-studios.png"
+ARCH="$(uname -m)"
+curl -fL "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-${ARCH}.AppImage" -o "$ROOT/dist/appimagetool.AppImage"
+chmod +x "$ROOT/dist/appimagetool.AppImage"
+"$ROOT/dist/appimagetool.AppImage" --appimage-extract-and-run "$APPDIR" "$ROOT/dist/Golden-Age-of-Studios-x86_64.AppImage"

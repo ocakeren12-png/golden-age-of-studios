@@ -35,6 +35,9 @@ class ProductionPlanner:
             f"Requested duration: {spec.duration_seconds} seconds.\n"
             f"Production type: {spec.production_type}\n"
             f"Visual style: {spec.visual_style or 'Use the visual direction in the prompt.'}\n"
+            f"Character profiles:\n{spec.characters or '[No character profiles supplied.]'}\n"
+            f"Fan-film or derivative classification: {'yes' if spec.fan_film else 'no'}\n"
+            f"Episode specifications:\n{spec.episodes or '[No separate episode specifications.]'}\n"
             f"Production prompt:\n{spec.prompt}\n"
             f"Screenplay text:\n{screenplay or '[No separate screenplay file supplied.]'}\n"
         )

@@ -4,28 +4,28 @@
   <img src="assets/golden-age-of-studios-logo.png" alt="GOLDEN AGE OF STUDIOS" width="520">
 </p>
 
-**GOLDEN AGE OF STUDIOS** is Golden Age Interactive's film, television, and animation production platform. This early desktop application foundation currently focuses on persistent project management, user-defined runtimes, and local Ollama screenplay/production planning.
+**GOLDEN AGE OF STUDIOS** is Golden Age Interactive's film, television, and animation production platform. It combines a desktop workspace, screenplay planning, character and episode management, persistent project storage, real media probing/export, Ollama orchestration, and a modular provider system for approved local or remote generation engines.
 
 The interface follows the company's black-and-metallic-gold identity. Neonverse crimson is reserved as a secondary accent.
 
 ## Current capabilities
 
-- Python/Tkinter desktop interface using standard-library components.
-- Persistent local production projects and settings.
-- Prompt, screenplay text file, and character-reference image selection.
-- User-defined runtime in minutes or `HH:MM:SS`, with no hardcoded duration ceiling.
-- Ollama connectivity/model checks and actual local `/api/tags` and `/api/chat` calls.
-- Scene-plan validation that rejects a plan unless scene durations sum to the requested runtime.
-- A provider-plugin discovery contract for future real video-generation integrations.
-- FFmpeg media probing and normalized MP4 concatenation.
-- Character-stable basic dialogue synthesis through espeak-ng/espeak.
-- Unit tests and a Windows/macOS/Linux test workflow.
+- Premium dark desktop interface with dashboard, project, TV series, character, asset, music, queue, and settings views.
+- First-launch onboarding and selectable Ollama planning models.
+- Persistent local project, settings, character, and scene asset storage with atomic JSON writes and recovery state.
+- Movie and television-series creation, with individual episode runtimes and a `+` episode control.
+- Complete screenplay and prompt entry, character reference upload, fan-film classification, style, and quality settings.
+- Arbitrary positive runtimes in minutes or `HH:MM:SS`, including 10-hour and longer practical targets.
+- Real Ollama `/api/tags`, `/api/chat`, and `/api/pull` integration.
+- Scene-plan validation that rejects plans unless every scene duration exactly covers the requested runtime.
+- FFmpeg probing, normalization, concatenation, and exact output-runtime validation.
+- Character-specific espeak-ng/espeak dialogue synthesis with deterministic voice variation.
+- Provider plugin discovery plus an explicit ComfyUI integration contract.
+- Cross-platform test and release workflows for Windows `.exe`, macOS `.dmg`, Linux `.AppImage`, and Linux `.deb`.
 
 ## Important limitations
 
-This checkout **does not yet generate finished productions or produce installers**. It now includes a real FFmpeg probing, normalization, concatenation, and exact-runtime validation engine plus basic espeak-ng dialogue synthesis, but no video-generation provider integration has been verified or installed. Reference image paths can be selected but are not yet sent to a generation model. The application never substitutes placeholder footage or marks a plan complete as a finished production. `START PRODUCTION` saves the request, attempts real Ollama planning, and clearly reports when footage generation is unavailable.
-
-The company website repository was readable through GitHub, but direct website access failed due to DNS resolution in this environment. The development repository is under the currently authorized `ocakeren12-png` account; it is not under the company's `Zarcan007` account.
+Ollama plans story structure; it does not generate footage. A complete finished video requires a real compatible image/video generation workflow and FFmpeg. The application will never fake generated footage or mark an incomplete export complete. The ComfyUI provider connection is explicit and fails clearly until a verified video workflow and checkpoint are configured. Remote providers must be connected through an authenticated provider plugin and must disclose cost, privacy, and usage terms.
 
 ## Run from source
 
@@ -45,13 +45,13 @@ Project files are stored under `~/.local/share/golden-age-of-studios/projects` o
 
 ## Ollama setup
 
-Install Ollama separately from its official distribution and start its local service. Installation is not automated or performed without consent. In the app's **Settings**, enter the service URL and the exact name of a model already installed in Ollama; **Check Ollama** verifies local connectivity and lists installed models. The app does not download models automatically.
+On first launch, choose a curated planning model. The app checks Ollama, downloads missing models through Ollama's native resumable API, and verifies the installation before production planning. Ollama itself must first be available through the operating system's normal installer, or it can be downloaded from the onboarding link. In **Settings**, the exact service URL and model remain configurable.
 
 Ollama is used for planning only; it is not a video-generation engine. See [Ollama setup](docs/OLLAMA.md).
 
 ## Video-provider integration status
 
-No commercial provider is enabled by default. A provider must be implemented against its current official API documentation, usage rights, pricing, and rate limits before it can be offered. This environment could not resolve external documentation hosts, and no provider credentials were supplied. The Python entry-point group `golden_age_studios.video_providers` is reserved for provider adapters; see [provider integration notes](docs/VIDEO_PROVIDERS.md). Installing a plugin alone does not mean production/export is implemented.
+No commercial provider is enabled by default. A provider must be implemented against its current official API documentation, usage rights, pricing, and rate limits before it can be offered. The Python entry-point group `golden_age_studios.video_providers` is reserved for provider adapters, and a local ComfyUI base URL is configurable; see [provider integration notes](docs/VIDEO_PROVIDERS.md). Installing a plugin alone does not mean production/export is implemented.
 
 ## Development and release
 

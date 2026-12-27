@@ -9,6 +9,7 @@ from golden_age_studios.duration import parse_duration
 from golden_age_studios.media import MediaError, export_concatenated_production
 from golden_age_studios.models import Project, ProductionPlan, ProductionSpec, Scene
 from golden_age_studios.project_store import ProjectStore
+from golden_age_studios.character_store import CharacterStore
 
 
 class DurationTests(unittest.TestCase):
@@ -48,6 +49,38 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(resumed.plan.scenes[0].duration_seconds, 90 * 60)
         self.assertEqual(resumed.generated_clips, {"scene-1": "media/scene-1.mp4"})
         self.assertEqual(resumed.state, "planned")
+
+    def test_television_project_supports_populated_episodes_and_individual_runtimes(self):
+        episodes = [
+            {"title": "Pilot", "runtime_seconds": 2400, "screenplay": "A complete pilot.", "status": "draft"},
+            {"title": "Second Wind", "runtime_seconds": 1800, "screenplay": "Another complete episode.", "status": "draft"},
+        ]
+        spec = ProductionSpec(
+            prompt="A complete television series.",
+            duration_seconds=sum(int(episode["runtime_seconds"]) for episode in episodes),
+            production_type="Television series",
+            episodes=episodes,
+        )
+        project = Project.create("Three Act Series", spec)
+        with tempfile.TemporaryDirectory() as directory:
+            store = ProjectStore(Path(directory))
+            store.create(project)
+            resumed = store.load(project.project_id)
+        self.assertEqual(len(resumed.spec.episodes), 2)
+        self.assertEqual(resumed.spec.duration_seconds, 4200)
+        self.assertEqual(resumed.spec.episodes[0]["runtime_seconds"], 2400)
+        self.assertEqual(resumed.spec.episodes[1]["screenplay"], "Another complete episode.")
+
+    def test_character_store_copies_supported_reference_images(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            reference = root / "character.png"
+            reference.write_bytes(b"\x89PNG\r\n\x1a\n")
+            store = CharacterStore(root / "characters")
+            character = store.create("Mara", "Scarlet coat, dark hair.", [str(reference)])
+            self.assertEqual(character["name"], "Mara")
+            self.assertEqual(len(character["reference_images"]), 1)
+            self.assertTrue(Path(character["reference_images"][0]).is_file())
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is required")

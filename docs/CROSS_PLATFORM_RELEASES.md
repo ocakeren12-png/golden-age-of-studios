@@ -1,7 +1,9 @@
-# Cross-platform release status
+# Cross-platform releases
 
-The app currently uses Python's standard-library Tkinter GUI and has not been packaged or tested on Windows or macOS. The GitHub Actions workflow runs the unit suite on Windows, macOS, and Linux, but it does not build installers.
+Tagging `v*` runs `.github/workflows/release.yml`:
 
-Required release work still includes actual per-OS application testing and builds for Windows installer/MSI, macOS app/DMG, and Linux AppImage/DEB/RPM; application icons and metadata; clean install/uninstall checks; and signing/notarization configuration supplied by the release owner. No signing credentials are included.
+- Windows: PyInstaller executable wrapped by an Inno Setup installer.
+- macOS: PyInstaller app bundle packaged into a DMG. Signing and notarization may be enabled with Apple Developer credentials.
+- Linux: PyInstaller application packaged as an AppImage and Debian `.deb`.
 
-Do not announce support for an installable platform artifact until that artifact has been built and installed on its target platform.
+The workflows do not claim a successful install until the actual artifact exists. Maintainers must smoke-test each artifact on the target OS, supply signing credentials for signed release builds, and upload the artifacts to the GitHub Release.

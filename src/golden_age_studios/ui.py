@@ -7,6 +7,8 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from .character_store import CharacterStore
+from .comfyui_provider import ComfyUIProvider
 from .duration import parse_duration
 from .models import Project, ProductionSpec
 from .ollama import OllamaClient, OllamaError
@@ -47,15 +49,24 @@ class StudiosApp:
             self.app_icon = None
 
         self.store = ProjectStore()
+        self.character_store = CharacterStore()
         self.settings_store = SettingsStore()
         self.settings = self.settings_store.load()
+        for saved_project in self.store.list_projects():
+            if saved_project.state == "planning":
+                saved_project.state = "draft"
+                saved_project.error = "Planning was interrupted. Retry planning when ready."
+                self.store.save(saved_project)
         self.events: queue.Queue[tuple[str, str, str]] = queue.Queue()
         self.current_project: Project | None = None
         self.screenplay_path = tk.StringVar()
         self.reference_paths: list[str] = []
         self._configure_theme()
         self._build_shell()
-        self.show_dashboard()
+        if not self.settings.onboarding_complete:
+            self.show_onboarding()
+        else:
+            self.show_dashboard()
         self.root.after(150, self._drain_events)
 
     def _configure_theme(self) -> None:
@@ -115,8 +126,14 @@ class StudiosApp:
         self.content = tk.Frame(shell, bg=COLORS["background"])
         self.content.pack(side="right", fill="both", expand=True)
         for label, callback in (
-            ("Dashboard", self.show_dashboard),
-            ("New Production", self.show_new_production),
+            ("Home", self.show_dashboard),
+            ("New Project", self.show_new_production),
+            ("Movies", lambda: self.show_project_library("Film")),
+            ("TV Series", lambda: self.show_project_library("Television")),
+            ("Characters", self.show_characters),
+            ("Assets", self.show_assets),
+            ("Music Library", self.show_music_library),
+            ("Production Queue", self.show_queue),
             ("Projects", self.show_projects),
             ("Settings", self.show_settings),
         ):
@@ -196,6 +213,224 @@ class StudiosApp:
         ).pack(anchor="w", pady=(8, 0))
         return card
 
+    def show_onboarding(self) -> None:
+        self._clear()
+        self._page_heading("Welcome to Golden Age of Studios", "Set up your local AI production planner.")
+        card = self._card(
+            self.content,
+            "Local AI agent",
+            "Ollama provides screenplay understanding and scene planning. "
+            "Video, image, voice, and rendering providers are separate and must be connected explicitly.",
+        )
+        card.pack(fill="x", padx=36, pady=(8, 14))
+        tk.Label(
+            self.content,
+            text="Recommended model",
+            bg=COLORS["background"],
+            fg=COLORS["text"],
+            font=("Arial", 9, "bold"),
+        ).pack(anchor="w", padx=38)
+        self.onboarding_model = ttk.Combobox(
+            self.content,
+            values=("llama3.2:3b", "qwen3:8b", "deepseek-r1:8b"),
+            state="readonly",
+        )
+        self.onboarding_model.set(self.settings.ollama_model or "llama3.2:3b")
+        self.onboarding_model.pack(fill="x", padx=36, pady=(6, 12), ipady=5)
+        actions = tk.Frame(self.content, bg=COLORS["background"])
+        actions.pack(anchor="w", padx=36, pady=8)
+        self._action_button(actions, "CHECK & CONTINUE", self._finish_onboarding).pack(side="left")
+        tk.Button(
+            actions,
+            text="OPEN OLLAMA WEBSITE",
+            command=lambda: __import__("webbrowser").open("https://ollama.com/download"),
+            bg=COLORS["surface_raised"],
+            fg=COLORS["text"],
+            relief="flat",
+            padx=14,
+            pady=11,
+        ).pack(side="left", padx=10)
+        self.onboarding_status = tk.Label(
+            self.content,
+            text="",
+            bg=COLORS["background"],
+            fg=COLORS["muted"],
+            font=("Arial", 10),
+        )
+        self.onboarding_status.pack(anchor="w", padx=38, pady=12)
+
+    def _finish_onboarding(self) -> None:
+        model = self.onboarding_model.get()
+        self.onboarding_status.configure(text="Checking Ollama and selected model…", fg=COLORS["gold"])
+        threading.Thread(target=self._onboarding_worker, args=(model,), daemon=True).start()
+
+    def _onboarding_worker(self, model: str) -> None:
+        try:
+            client = OllamaClient(self.settings.ollama_url)
+            if not client.is_installed(model):
+                client.pull_model(model)
+            self.settings.ollama_model = model
+            self.settings.onboarding_complete = True
+            self.settings_store.save(self.settings)
+            self.events.put(("onboarding", "", f"Ready with {model}."))
+        except (OllamaError, OSError) as error:
+            self.events.put(("onboarding_error", "", str(error)))
+
+    def show_project_library(self, kind: str) -> None:
+        self._clear()
+        title = "Movies" if kind == "Film" else "TV Series"
+        self._page_heading(title, "Locally saved productions.")
+        projects = [
+            project for project in self.store.list_projects()
+            if (kind == "Film" and project.spec.production_type in ("Film", "Animation"))
+            or (kind == "Television" and "Television" in project.spec.production_type)
+        ]
+        if not projects:
+            self._card(self.content, f"No {title.lower()} yet", "Create a project to begin.").pack(
+                fill="x", padx=36, pady=8
+            )
+            return
+        for project in projects:
+            card = self._card(
+                self.content,
+                project.title,
+                f"{project.state.upper()} • {project.spec.duration_seconds // 60} minutes",
+            )
+            card.pack(fill="x", padx=36, pady=6)
+            tk.Button(
+                card,
+                text="Open",
+                command=lambda selected=project: self.show_project_progress(selected),
+                bg=COLORS["surface_raised"],
+                fg=COLORS["text"],
+                relief="flat",
+                padx=12,
+                pady=6,
+            ).pack(anchor="e")
+
+    def show_characters(self) -> None:
+        self._clear()
+        self._page_heading("Characters", "Character reference data is attached to productions.")
+        form = tk.Frame(self.content, bg=COLORS["background"])
+        form.pack(fill="x", padx=36, pady=(4, 10))
+        self.character_name = self._entry(form, "Character name", "")
+        self._label(form, "Written description")
+        self.character_description = tk.Text(
+            form, height=5, bg=COLORS["surface_raised"], fg=COLORS["text"],
+            insertbackground=COLORS["text"], relief="flat", wrap="word",
+        )
+        self.character_description.pack(fill="x", pady=(6, 10))
+        self.character_references: list[str] = []
+        tk.Button(
+            form,
+            text="Choose reference images",
+            command=self._choose_character_references,
+            bg=COLORS["surface_raised"],
+            fg=COLORS["text"],
+            relief="flat",
+            padx=12,
+            pady=8,
+        ).pack(anchor="w")
+        self._action_button(form, "SAVE CHARACTER", self._save_character).pack(anchor="w", pady=10)
+        self.character_status = tk.Label(
+            form, text="", bg=COLORS["background"], fg=COLORS["muted"]
+        )
+        self.character_status.pack(anchor="w")
+        for character in self.character_store.list_characters():
+            card = self._card(
+                self.content,
+                character["name"],
+                f"{character['description']}\n"
+                f"{len(character['reference_images'])} saved reference image(s)",
+            )
+            card.pack(fill="x", padx=36, pady=5)
+            tk.Button(
+                card,
+                text="Delete",
+                command=lambda selected=character: self._delete_character(selected),
+                bg=COLORS["surface_raised"],
+                fg=COLORS["red"],
+                relief="flat",
+                padx=10,
+                pady=5,
+            ).pack(anchor="e", pady=(8, 0))
+
+    def _choose_character_references(self) -> None:
+        self.character_references = list(filedialog.askopenfilenames(
+            title="Select character references",
+            filetypes=(("Images", "*.png *.jpg *.jpeg *.webp"), ("All files", "*")),
+        ))
+        self.character_status.configure(
+            text=f"{len(self.character_references)} reference image(s) selected"
+        )
+
+    def _save_character(self) -> None:
+        try:
+            record = self.character_store.create(
+                self.character_name.get(),
+                self.character_description.get("1.0", "end"),
+                self.character_references,
+            )
+            self.character_status.configure(
+                text=f"Saved {record['name']} with local reference assets.",
+                fg=COLORS["gold"],
+            )
+            self.show_characters()
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Character not saved", str(error), parent=self.root)
+
+    def _delete_character(self, character: dict) -> None:
+        if not messagebox.askyesno(
+            "Delete character",
+            f"Delete {character['name']} and its local reference images?",
+            parent=self.root,
+        ):
+            return
+        try:
+            self.character_store.delete(character["character_id"])
+            self.show_characters()
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Character not deleted", str(error), parent=self.root)
+
+    def show_assets(self) -> None:
+        self._clear()
+        self._page_heading("Assets", "Generated scene media and reference files.")
+        projects = self.store.list_projects()
+        count = sum(len(project.generated_clips) for project in projects)
+        self._card(
+            self.content,
+            "Asset library",
+            f"{count} validated generated scene asset(s) are stored across {len(projects)} project(s). "
+            "Only media produced or saved for a project is listed here.",
+        ).pack(fill="x", padx=36, pady=8)
+
+    def show_music_library(self) -> None:
+        self._clear()
+        self._page_heading("Music Library", "Licensed-music metadata and third-party provider connection.")
+        self._card(
+            self.content,
+            "Royalty-free library",
+            "No unverified track is treated as royalty-free. Supply licensed assets and attribution metadata "
+            "before they are used in distribution.",
+        ).pack(fill="x", padx=36, pady=8)
+
+    def show_queue(self) -> None:
+        self._clear()
+        self._page_heading("Production Queue", "Persistent project states across application restarts.")
+        projects = self.store.list_projects()
+        if not projects:
+            self._card(self.content, "Queue empty", "No productions have been created.").pack(
+                fill="x", padx=36, pady=8
+            )
+            return
+        for project in projects:
+            self._card(
+                self.content,
+                project.title,
+                f"{project.state.upper()} • {len(project.generated_clips)} completed scene(s)"
+                + (f" • {project.error}" if project.error else ""),
+            ).pack(fill="x", padx=36, pady=5)
+
     def show_dashboard(self) -> None:
         self._clear()
         self._page_heading(
@@ -272,6 +507,25 @@ class StudiosApp:
         self.duration_entry.insert(0, "5")
         self.duration_entry.pack(fill="x", ipady=8, pady=(6, 0))
 
+        self.episode_frame = tk.Frame(form, bg=COLORS["background"])
+        self.episode_frame.pack(fill="x", pady=(8, 12))
+        self.episode_cards: list[dict[str, tk.Widget]] = []
+        for index in range(8):
+            self._add_episode_card(index + 1)
+        tk.Button(
+            self.episode_frame,
+            text="+",
+            command=self._add_next_episode,
+            bg=COLORS["gold"],
+            fg="#000000",
+            relief="flat",
+            width=4,
+            pady=6,
+            font=("Arial", 12, "bold"),
+        ).pack(anchor="w", pady=(8, 0))
+        self.episode_frame.pack_forget()
+        self.type_box.bind("<<ComboboxSelected>>", self._toggle_episode_editor)
+
         self._label(form, "Visual direction")
         self.style_entry = tk.Entry(
             form,
@@ -283,6 +537,18 @@ class StudiosApp:
         )
         self.style_entry.insert(0, "Cinematic animation, expressive lighting, coherent art direction")
         self.style_entry.pack(fill="x", ipady=8, pady=(6, 12))
+
+        self.fan_film_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            form,
+            text="Fan-film / derivative-universe project",
+            variable=self.fan_film_var,
+            bg=COLORS["background"],
+            fg=COLORS["text"],
+            selectcolor=COLORS["surface_raised"],
+            activebackground=COLORS["background"],
+            activeforeground=COLORS["gold"],
+        ).pack(anchor="w", pady=(0, 12))
 
         self._label(form, "Complete production prompt")
         self.prompt_text = tk.Text(
@@ -402,16 +668,110 @@ class StudiosApp:
             text=f"{len(self.reference_paths)} reference image(s) selected"
         )
 
+    def _toggle_episode_editor(self, _event=None) -> None:
+        if self.type_box.get() == "Television series":
+            self.episode_frame.pack(fill="x", pady=(8, 12))
+        else:
+            self.episode_frame.pack_forget()
+
+    def _add_episode_card(self, number: int) -> None:
+        card = tk.Frame(
+            self.episode_frame,
+            bg=COLORS["surface"],
+            highlightbackground=COLORS["border"],
+            highlightthickness=1,
+            padx=10,
+            pady=8,
+        )
+        card.pack(fill="x", pady=4)
+        tk.Label(
+            card,
+            text=f"Episode {number}",
+            bg=COLORS["surface"],
+            fg=COLORS["gold"],
+            font=("Arial", 9, "bold"),
+        ).pack(anchor="w")
+        title = tk.Entry(
+            card, bg=COLORS["surface_raised"], fg=COLORS["text"],
+            insertbackground=COLORS["text"], relief="flat",
+        )
+        title.pack(fill="x", pady=(5, 4), ipady=5)
+        runtime = tk.Entry(
+            card, bg=COLORS["surface_raised"], fg=COLORS["text"],
+            insertbackground=COLORS["text"], relief="flat",
+        )
+        runtime.pack(fill="x", pady=(0, 4), ipady=5)
+        screenplay = tk.Text(
+            card, height=5, bg=COLORS["surface_raised"], fg=COLORS["text"],
+            insertbackground=COLORS["text"], relief="flat", wrap="word",
+        )
+        screenplay.pack(fill="x", pady=(0, 4))
+        remove = tk.Button(
+            card,
+            text="Remove",
+            command=lambda current=card: self._remove_episode_card(current),
+            bg=COLORS["surface_raised"],
+            fg=COLORS["muted"],
+            relief="flat",
+            padx=8,
+            pady=4,
+        )
+        remove.pack(anchor="e")
+        self.episode_cards.append({
+            "frame": card,
+            "title": title,
+            "runtime": runtime,
+            "screenplay": screenplay,
+        })
+
+    def _add_next_episode(self) -> None:
+        number = len(self.episode_cards) + 1
+        self._add_episode_card(number)
+
+    def _remove_episode_card(self, frame: tk.Frame) -> None:
+        for index, card in enumerate(self.episode_cards):
+            if card["frame"] is frame:
+                card["frame"].destroy()
+                self.episode_cards.pop(index)
+                return
+
     def _start_production(self) -> None:
         try:
             prompt = self.prompt_text.get("1.0", "end").strip()
+            episodes: list[dict[str, str | int]] = []
+            if self.type_box.get() == "Television series":
+                episodes = []
+                for card in self.episode_cards:
+                    title = card["title"].get().strip()
+                    screenplay = card["screenplay"].get("1.0", "end").strip()
+                    runtime_text = card["runtime"].get().strip()
+                    if not title and not screenplay:
+                        continue
+                    if not runtime_text:
+                        runtime_text = "45"
+                    episodes.append({
+                        "title": title or f"Episode {len(episodes) + 1}",
+                        "runtime_seconds": parse_duration(runtime_text),
+                        "screenplay": screenplay,
+                        "status": "draft",
+                    })
+                if not episodes:
+                    raise ValueError("Add at least one populated television episode.")
+                duration_seconds = sum(int(episode["runtime_seconds"]) for episode in episodes)
+                prompt = prompt or f"Produce television series '{self.title_entry.get().strip()}'"
+            else:
+                duration_seconds = parse_duration(self.duration_entry.get())
             spec = ProductionSpec(
                 prompt=prompt,
-                duration_seconds=parse_duration(self.duration_entry.get()),
+                duration_seconds=duration_seconds,
                 production_type=self.type_box.get(),
                 visual_style=self.style_entry.get().strip(),
                 screenplay_path=self.screenplay_path.get(),
                 reference_images=self.reference_paths.copy(),
+                title=self.title_entry.get().strip(),
+                episodes=episodes,
+                characters=self.character_store.list_characters(),
+                fan_film=bool(self.fan_film_var.get()),
             )
             project = Project.create(self.title_entry.get(), spec)
             self.store.create(project)
@@ -549,7 +909,7 @@ class StudiosApp:
                 padx=10,
                 pady=6,
             ).pack(anchor="e", pady=(10, 0))
-            if project.state == "draft":
+            if project.state in ("draft", "planning", "failed"):
                 tk.Button(
                     card,
                     text="Retry planning",
@@ -578,6 +938,9 @@ class StudiosApp:
         self.ollama_model_entry = self._entry(
             self.content, "Installed Ollama model name", self.settings.ollama_model
         )
+        self.provider_url_entry = self._entry(
+            self.content, "ComfyUI provider URL (optional)", self.settings.provider_url
+        )
         row = tk.Frame(self.content, bg=COLORS["background"])
         row.pack(anchor="w", padx=36, pady=8)
         self._action_button(row, "SAVE SETTINGS", self._save_settings).pack(side="left")
@@ -604,6 +967,9 @@ class StudiosApp:
         settings = AppSettings(
             ollama_url=self.ollama_url_entry.get().strip().rstrip("/"),
             ollama_model=self.ollama_model_entry.get().strip(),
+            onboarding_complete=self.settings.onboarding_complete,
+            provider_url=self.provider_url_entry.get().strip(),
+            telemetry_enabled=False,
         )
         if not settings.ollama_url.startswith(("http://", "https://")):
             messagebox.showerror(
@@ -651,6 +1017,13 @@ class StudiosApp:
                     text=detail,
                     fg=COLORS["gold"] if event == "ollama" else COLORS["red"],
                 )
+            elif event in ("onboarding", "onboarding_error") and hasattr(self, "onboarding_status"):
+                self.onboarding_status.configure(
+                    text=detail,
+                    fg=COLORS["gold"] if event == "onboarding" else COLORS["red"],
+                )
+                if event == "onboarding":
+                    self.show_dashboard()
         self.root.after(150, self._drain_events)
 
 

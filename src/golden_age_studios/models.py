@@ -14,6 +14,13 @@ class ProductionSpec:
     visual_style: str = ""
     screenplay_path: str = ""
     reference_images: list[str] = field(default_factory=list)
+    title: str = ""
+    fan_film: bool = False
+    characters: list[dict[str, Any]] = field(default_factory=list)
+    episodes: list[dict[str, Any]] = field(default_factory=list)
+    quality: str = "Cinema"
+    resolution: str = "1920x1080"
+    frame_rate: int = 24
 
     def __post_init__(self) -> None:
         if not self.prompt.strip():

@@ -11,6 +11,9 @@ from pathlib import Path
 class AppSettings:
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = ""
+    onboarding_complete: bool = False
+    provider_url: str = ""
+    telemetry_enabled: bool = False
 
 
 class SettingsStore:

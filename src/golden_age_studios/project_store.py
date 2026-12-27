@@ -51,8 +51,11 @@ class ProjectStore:
             return []
         projects = []
         for path in self.root.glob("*.json"):
-            data = json.loads(path.read_text(encoding="utf-8"))
-            projects.append(Project.from_dict(data))
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                projects.append(Project.from_dict(data))
+            except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+                continue
         return sorted(projects, key=lambda project: project.created_at, reverse=True)
 
     def _path_for(self, project_id: str) -> Path:
