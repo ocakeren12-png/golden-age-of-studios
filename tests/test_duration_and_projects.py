@@ -17,6 +17,17 @@ from golden_age_studios.audio_assets import CURATED_TRACKS, generate_cc0_track, 
 
 
 class DurationTests(unittest.TestCase):
+    def test_40_minute_fan_film_targets_exact_runtime(self):
+        spec = ProductionSpec(
+            prompt="An alternate Spider-Man story.",
+            duration_seconds=40 * 60,
+            production_type="Film",
+            visual_style="Live-action cinematic",
+            fan_film=True,
+        )
+        project = Project.create("Spider-Man Alternate", spec)
+        self.assertTrue(project.spec.fan_film)
+        self.assertEqual(project.spec.duration_seconds, 2400)
     def test_accepts_long_user_defined_runtimes(self):
         self.assertEqual(parse_duration("150"), 150 * 60)
         self.assertEqual(parse_duration("320"), 320 * 60)
