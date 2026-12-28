@@ -13,6 +13,7 @@ from golden_age_studios.character_store import CharacterStore
 from golden_age_studios.local_provider import LocalCinematicProvider
 from golden_age_studios.media import probe_media
 from golden_age_studios.secret_store import SecretStore
+from golden_age_studios.audio_assets import CURATED_TRACKS, generate_cc0_track, select_track
 
 
 class DurationTests(unittest.TestCase):
@@ -181,6 +182,14 @@ class DialogueAudioTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is required")
 class LocalProviderTests(unittest.TestCase):
+    def test_cc0_scene_music_is_generated_with_license_metadata(self):
+        track = select_track("A tense signal in a dark laboratory", "Laboratory")
+        self.assertIn(track.category, ("suspense", "horror", "science-fiction"))
+        self.assertEqual(track.license, "CC0-1.0")
+        with tempfile.TemporaryDirectory() as directory:
+            output = generate_cc0_track(track, 2.0, Path(directory) / "track.m4a")
+            self.assertTrue(output.is_file())
+            self.assertGreater(output.stat().st_size, 44)
     def test_local_provider_generates_verified_audio_video_scene(self):
         with tempfile.TemporaryDirectory() as directory:
             spec = ProductionSpec(

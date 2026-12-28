@@ -422,12 +422,14 @@ class StudiosApp:
     def show_music_library(self) -> None:
         self._clear()
         self._page_heading("Music Library", "Licensed-music metadata and third-party provider connection.")
-        self._card(
-            self.content,
-            "Royalty-free library",
-            "No unverified track is treated as royalty-free. Supply licensed assets and attribution metadata "
-            "before they are used in distribution.",
-        ).pack(fill="x", padx=36, pady=8)
+        from .audio_assets import CURATED_TRACKS
+        for track in CURATED_TRACKS:
+            self._card(
+                self.content,
+                track.name,
+                f"{track.category.upper()} • {track.license}\n"
+                f"{track.description}\nAttribution: {track.attribution}",
+            ).pack(fill="x", padx=36, pady=5)
 
     def show_queue(self) -> None:
         self._clear()

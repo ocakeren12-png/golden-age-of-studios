@@ -8,6 +8,7 @@ from pathlib import Path
 from .audio import AudioError, synthesize_dialogue
 from .models import Project, Scene
 from .video_providers import VideoProviderError
+from .audio_assets import generate_cc0_track, select_track
 
 
 class LocalCinematicProvider:
@@ -44,6 +45,12 @@ class LocalCinematicProvider:
                     spoken.append(wav)
                 except AudioError:
                     continue
+        track = select_track(scene.description, scene.location)
+        music_path = output_dir / f"{scene.scene_id}-music.m4a"
+        try:
+            generate_cc0_track(track, duration, music_path)
+        except (RuntimeError, subprocess.CalledProcessError):
+            music_path = None
 
         filters = []
         if reference:
@@ -70,12 +77,16 @@ class LocalCinematicProvider:
             command.extend(["-f", "lavfi", "-i", "anoisesrc=color=white:amplitude=0.012:sample_rate=48000"])
             for wav in spoken:
                 command.extend(["-i", str(wav)])
+            if music_path:
+                command.extend(["-i", str(music_path)])
 
-            audio_inputs = "[1:a]volume=0.25[ambience]"
+            audio_inputs = "[1:a]volume=0.15[ambience]"
             for index in range(len(spoken)):
                 audio_inputs += f"[{index + 2}:a]"
+            if music_path:
+                audio_inputs += f"[{len(spoken) + 2}:a]"
             audio_inputs += (
-                f"amix=inputs={len(spoken) + 1}:duration=longest:"
+                f"amix=inputs={len(spoken) + (2 if music_path else 1)}:duration=longest:"
                 "normalize=0,apad,atrim=duration="
                 f"{duration}[audio]"
             )
@@ -95,12 +106,23 @@ class LocalCinematicProvider:
                     "-i", f"color=c={color}:s={width}x{height}:r=24:d={duration}",
                 ])
             command.extend(["-f", "lavfi", "-i", "anoisesrc=color=white:amplitude=0.012:sample_rate=48000"])
+            if music_path:
+                command.extend(["-i", str(music_path)])
             filter_complex = (
                 f"[0:v]{filters[0]},drawbox=x=0:y=ih-240:w=iw:h=240:"
                 f"color=0x000000@0.72:t=fill,"
                 f"drawtext=text='{title}':x=70:y=h-190:fontsize=38:"
                 "fontcolor=white[a_titled];"
-                "[1:a]volume=0.25[audio]"
+                "[1:a]volume=0.12[ambience];"
+                + (
+                    "[2:a]volume=0.18[music];"
+                    "[ambience][music]amix=inputs=2:duration=longest:"
+                    "normalize=0,apad,atrim=duration="
+                    f"{duration}[audio]"
+                    if music_path else
+                    "[ambience]apad,atrim=duration="
+                    f"{duration}[audio]"
+                )
             )
 
         command.extend([
