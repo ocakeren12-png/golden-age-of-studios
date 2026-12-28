@@ -755,10 +755,10 @@ class StudiosApp:
             activeforeground=COLORS["gold"],
         ).pack(anchor="w", pady=(0, 12))
 
-        self._label(form, "Complete production prompt")
+        self._label(form, "Additional production instructions (optional)")
         self.prompt_text = tk.Text(
             form,
-            height=9,
+            height=5,
             bg=COLORS["surface_raised"],
             fg=COLORS["text"],
             insertbackground=COLORS["text"],
@@ -770,11 +770,29 @@ class StudiosApp:
         )
         self.prompt_text.pack(fill="x", pady=(6, 12))
 
+        self._label(
+            form,
+            "Full screenplay (TV series use the screenplay editor on each episode card)",
+        )
+        self.screenplay_text = tk.Text(
+            form,
+            height=16,
+            bg=COLORS["surface_raised"],
+            fg=COLORS["text"],
+            insertbackground=COLORS["text"],
+            relief="flat",
+            wrap="word",
+            font=("Arial", 10),
+            padx=10,
+            pady=10,
+        )
+        self.screenplay_text.pack(fill="x", pady=(6, 12))
+
         files = tk.Frame(form, bg=COLORS["background"])
         files.pack(fill="x", pady=(0, 12))
         screenplay = tk.Button(
             files,
-            text="Choose screenplay",
+            text="Import screenplay into editor",
             command=self._choose_screenplay,
             bg=COLORS["surface_raised"],
             fg=COLORS["text"],
@@ -860,6 +878,17 @@ class StudiosApp:
             ),
         )
         if filename:
+            try:
+                screenplay = Path(filename).read_text(encoding="utf-8")
+            except (OSError, UnicodeError) as error:
+                messagebox.showerror(
+                    "Could not import screenplay",
+                    str(error),
+                    parent=self.root,
+                )
+                return
+            self.screenplay_text.delete("1.0", "end")
+            self.screenplay_text.insert("1.0", screenplay)
             self.screenplay_path.set(filename)
 
     def _choose_references(self) -> None:
@@ -1040,6 +1069,7 @@ class StudiosApp:
     def _start_production(self) -> None:
         try:
             prompt = self.prompt_text.get("1.0", "end").strip()
+            screenplay_text = self.screenplay_text.get("1.0", "end").strip()
             episodes: list[dict[str, object]] = []
             if self.type_box.get() == "Television series":
                 episodes = []
@@ -1069,12 +1099,23 @@ class StudiosApp:
                 prompt = prompt or f"Produce television series '{self.title_entry.get().strip()}'"
             else:
                 duration_seconds = parse_duration(self.duration_entry.get())
+                if not prompt and screenplay_text:
+                    title = self.title_entry.get().strip() or "Untitled Production"
+                    prompt = (
+                        f"Faithfully produce the supplied screenplay for '{title}'. "
+                        "Preserve its story, characters, scenes, dialogue, and ending."
+                    )
+                if not prompt and not screenplay_text:
+                    raise ValueError(
+                        "Enter a screenplay or additional production instructions."
+                    )
             spec = ProductionSpec(
                 prompt=prompt,
                 duration_seconds=duration_seconds,
                 production_type=self.type_box.get(),
                 visual_style=self.style_entry.get().strip(),
                 screenplay_path=self.screenplay_path.get(),
+                screenplay_text=screenplay_text,
                 reference_images=self.reference_paths.copy(),
                 title=self.title_entry.get().strip(),
                 episodes=episodes,

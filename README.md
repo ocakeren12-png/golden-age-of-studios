@@ -14,6 +14,7 @@ The interface follows the company's black-and-metallic-gold identity. Neonverse 
 - First-launch onboarding and selectable Ollama planning models.
 - Persistent local project, settings, character, and scene asset storage with atomic JSON writes and recovery state.
 - Movie and television-series creation, with individual episode runtimes and a `+` episode control.
+- Direct in-app screenplay editing and import into a full-text editor; episode screenplays are stored per episode.
 - Complete screenplay and prompt entry, character reference upload, fan-film classification, style, and quality settings.
 - Arbitrary positive runtimes in minutes or `HH:MM:SS`, including 10-hour and longer practical targets.
 - Long productions are planned in persistent 30-minute chunks, with exact aggregate runtime validation.
@@ -58,12 +59,12 @@ No commercial provider is enabled by default. A provider must be implemented aga
 
 ## Development and release
 
-v0.2.10 release artifacts are available on the [GitHub Releases page](https://github.com/ocakeren12-png/golden-age-of-studios/releases/tag/v0.2.10):
+v0.2.11 release artifacts are available on the [GitHub Releases page](https://github.com/ocakeren12-png/golden-age-of-studios/releases/tag/v0.2.11):
 
-- [Windows EXE installer](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.10/Golden-Age-of-Studios-Setup.exe)
-- [macOS DMG](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.10/Golden-Age-of-Studios.dmg)
-- [Linux DEB](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.10/golden-age-of-studios-0.2.10-amd64.deb)
-- [Linux AppImage](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.10/Golden-Age-of-Studios-x86_64.AppImage)
+- [Windows EXE installer](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.11/Golden-Age-of-Studios-Setup.exe)
+- [macOS DMG](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.11/Golden-Age-of-Studios.dmg)
+- [Linux DEB](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.11/golden-age-of-studios-0.2.11-amd64.deb)
+- [Linux AppImage](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.11/Golden-Age-of-Studios-x86_64.AppImage)
 
 - [Contributing](CONTRIBUTING.md)
 - [Cross-platform release status](docs/CROSS_PLATFORM_RELEASES.md)

@@ -14,6 +14,7 @@ class ProductionSpec:
     production_type: str = "Film"
     visual_style: str = ""
     screenplay_path: str = ""
+    screenplay_text: str = ""
     reference_images: list[str] = field(default_factory=list)
     title: str = ""
     fan_film: bool = False

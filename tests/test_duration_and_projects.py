@@ -334,7 +334,11 @@ class ProjectTests(unittest.TestCase):
             ProductionPlan(scenes=[scene, duplicate], duration_seconds=2)
 
     def test_project_and_plan_survive_resume_round_trip(self):
-        spec = ProductionSpec(prompt="A complete story.", duration_seconds=90 * 60)
+        spec = ProductionSpec(
+            prompt="A complete story.",
+            duration_seconds=90 * 60,
+            screenplay_text="INT. STUDIO - NIGHT\n\nMara begins the story.",
+        )
         project = Project.create("Long-form project", spec)
         project.plan = ProductionPlan(
             scenes=[Scene("scene-1", "Opening story scene.", 90 * 60)],
@@ -349,6 +353,7 @@ class ProjectTests(unittest.TestCase):
             resumed = store.load(project.project_id)
 
         self.assertEqual(resumed.spec.duration_seconds, 90 * 60)
+        self.assertEqual(resumed.spec.screenplay_text, spec.screenplay_text)
         self.assertEqual(resumed.plan.scenes[0].duration_seconds, 90 * 60)
         self.assertEqual(resumed.generated_clips, {"scene-1": "media/scene-1.mp4"})
         self.assertEqual(resumed.state, "planned")

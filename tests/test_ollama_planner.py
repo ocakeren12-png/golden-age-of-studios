@@ -99,7 +99,12 @@ class OllamaPlannerTests(unittest.TestCase):
     def test_uses_ollama_tags_and_chat_apis_and_validates_runtime(self):
         client = OllamaClient(self.base_url)
         self.assertEqual(client.list_models(), ["local-model"])
-        spec = ProductionSpec(prompt="Tell this complete story.", duration_seconds=90)
+        screenplay = "INT. STATION - NIGHT\n\nMara discovers the transmitter."
+        spec = ProductionSpec(
+            prompt="Faithfully produce the supplied screenplay.",
+            duration_seconds=90,
+            screenplay_text=screenplay,
+        )
         plan = ProductionPlanner(client, "local-model").create_plan(spec)
 
         self.assertEqual(sum(scene.duration_seconds for scene in plan.scenes), 90)
@@ -109,6 +114,7 @@ class OllamaPlannerTests(unittest.TestCase):
         self.assertEqual(request["model"], "local-model")
         self.assertEqual(request["format"], "json")
         self.assertFalse(request["stream"])
+        self.assertIn(screenplay, request["messages"][0]["content"])
 
     def test_rejects_plan_that_does_not_cover_requested_runtime(self):
         OllamaHandler.response_payload["scenes"][1]["duration_seconds"] = 39
@@ -219,6 +225,26 @@ class OllamaPlannerTests(unittest.TestCase):
                 {"character": "Mara", "line": "The signal is here."},
                 {"character": "Jonah", "line": "What signal?"},
             ],
+        )
+
+    def test_inline_screenplay_is_planned_without_a_file_path(self):
+        screenplay = (
+            "INT. STATION - NIGHT\n\n"
+            "MARA\nThe signal is here.\n\n"
+            "EXT. STREET - DAWN\nMara follows the transmission."
+        )
+        spec = ProductionSpec(
+            prompt="Faithfully produce this screenplay.",
+            duration_seconds=300,
+            screenplay_text=screenplay,
+        )
+        plan = ProductionPlanner(OllamaClient("http://127.0.0.1:1"), "").create_plan(spec)
+
+        self.assertIn("INT. STATION - NIGHT", plan.scenes[0].description)
+        self.assertIn("EXT. STREET - DAWN", plan.scenes[1].description)
+        self.assertEqual(
+            plan.scenes[0].dialogue,
+            [{"character": "Mara", "line": "The signal is here."}],
         )
 
     def test_long_offline_fallback_preserves_each_screenplay_scene_once(self):

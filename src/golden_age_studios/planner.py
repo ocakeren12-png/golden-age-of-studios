@@ -17,8 +17,8 @@ class ProductionPlanner:
         self.model = model
 
     def create_plan(self, spec: ProductionSpec) -> ProductionPlan:
-        screenplay = ""
-        if spec.screenplay_path:
+        screenplay = spec.screenplay_text.strip()
+        if not screenplay and spec.screenplay_path:
             try:
                 screenplay = Path(spec.screenplay_path).read_text(encoding="utf-8")
             except (OSError, UnicodeError) as error:
