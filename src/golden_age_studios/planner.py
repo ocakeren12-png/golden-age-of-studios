@@ -27,6 +27,60 @@ class ProductionPlanner:
             return self._create_chunked_plan(spec, screenplay)
         return self._create_chunk(spec, screenplay)
 
+    def _fallback_plan(self, spec: ProductionSpec, screenplay: str) -> ProductionPlan:
+        source = screenplay.strip() or spec.prompt.strip()
+        if not source:
+            raise PlanningError("The screenplay or production prompt is empty.")
+
+        blocks = [
+            block.strip()
+            for block in source.replace("\r\n", "\n").split("\n\n")
+            if block.strip()
+        ]
+        if len(blocks) == 1:
+            lines = [line.strip() for line in source.splitlines() if line.strip()]
+            blocks = lines or [source]
+
+        scene_count = max(1, round(spec.duration_seconds / 300))
+        if len(blocks) < scene_count:
+            scene_count = max(1, len(blocks))
+
+        scenes = []
+        for index in range(scene_count):
+            block = blocks[index % len(blocks)]
+            duration = spec.duration_seconds // scene_count
+            if index < spec.duration_seconds % scene_count:
+                duration += 1
+
+            dialogue = []
+            for line in block.splitlines():
+                if ":" in line:
+                    character, spoken = line.split(":", 1)
+                    character = character.strip()
+                    spoken = spoken.strip()
+                    if character and spoken and len(character) < 80:
+                        dialogue.append({"character": character, "line": spoken})
+
+            location = ""
+            if block.upper().startswith(("INT.", "EXT.", "INT/EXT.")):
+                location = block.splitlines()[0][:160]
+
+            scenes.append(
+                Scene(
+                    scene_id=f"scene-{index + 1:04d}",
+                    description=block[:600],
+                    duration_seconds=duration,
+                    location=location,
+                    dialogue=dialogue,
+                    continuity_notes="Preserve all supplied characters, events, dialogue, and scene continuity.",
+                )
+            )
+        return ProductionPlan(
+            scenes=scenes,
+            duration_seconds=spec.duration_seconds,
+            summary="Deterministic screenplay segmentation plan (Ollama unavailable).",
+        )
+
     def _create_chunked_plan(self, spec: ProductionSpec, screenplay: str) -> ProductionPlan:
         chunk_seconds = 1800
         remaining = spec.duration_seconds
@@ -113,7 +167,7 @@ class ProductionPlanner:
                 summary=str(result.get("summary", "")),
             )
         except OllamaError:
-            raise
+            return self._fallback_plan(spec, screenplay)
         except (KeyError, TypeError, ValueError) as error:
             raise PlanningError(
                 "Ollama returned a plan that is incomplete or whose scene durations do not "

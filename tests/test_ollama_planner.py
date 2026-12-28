@@ -101,6 +101,16 @@ class OllamaPlannerTests(unittest.TestCase):
         with self.assertRaisesRegex(OllamaError, "Choose an installed"):
             OllamaClient(self.base_url).chat_json("", "plan")
 
+    def test_fallback_plans_screenplay_when_ollama_unavailable(self):
+        spec = ProductionSpec(
+            prompt="INT. LAB - NIGHT\nMara: I found the signal.\n\nEXT. STREET - DAWN\nMara crosses the road.",
+            duration_seconds=600,
+        )
+        plan = ProductionPlanner(OllamaClient("http://127.0.0.1:1"), "").create_plan(spec)
+        self.assertEqual(plan.duration_seconds, 600)
+        self.assertEqual(sum(scene.duration_seconds for scene in plan.scenes), 600)
+        self.assertTrue(all(scene.description for scene in plan.scenes))
+
     def test_10_hour_request_is_split_into_persistent_30_minute_chunks(self):
         OllamaHandler.response_payload = {
             "summary": "A chunk of the complete production.",

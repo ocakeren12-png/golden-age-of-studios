@@ -874,17 +874,7 @@ class StudiosApp:
     def _plan_project(self, project: Project) -> None:
         try:
             client = OllamaClient(self.settings.ollama_url)
-            models = client.list_models()
             selected_model = self.settings.ollama_model
-            if not selected_model:
-                raise OllamaError(
-                    "Choose an installed Ollama model in Settings before starting production."
-                )
-            if selected_model not in models:
-                raise OllamaError(
-                    f"Model '{selected_model}' is not installed. Install it with Ollama or "
-                    "choose another model in Settings."
-                )
             project.state = "planning"
             self.store.save(project)
             plan = ProductionPlanner(client, selected_model).create_plan(project.spec)
