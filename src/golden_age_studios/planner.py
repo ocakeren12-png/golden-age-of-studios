@@ -23,6 +23,56 @@ class ProductionPlanner:
             except (OSError, UnicodeError) as error:
                 raise PlanningError(f"Could not read screenplay file: {error}") from error
 
+        if spec.duration_seconds > 1800:
+            return self._create_chunked_plan(spec, screenplay)
+        return self._create_chunk(spec, screenplay)
+
+    def _create_chunked_plan(self, spec: ProductionSpec, screenplay: str) -> ProductionPlan:
+        chunk_seconds = 1800
+        remaining = spec.duration_seconds
+        all_scenes = []
+        summaries = []
+        chunk_index = 0
+        while remaining > 0:
+            chunk_duration = min(chunk_seconds, remaining)
+            chunk_index += 1
+            chunk_spec = ProductionSpec(
+                prompt=spec.prompt,
+                duration_seconds=chunk_duration,
+                production_type=spec.production_type,
+                visual_style=spec.visual_style,
+                screenplay_path="",
+                reference_images=spec.reference_images,
+                title=spec.title,
+                fan_film=spec.fan_film,
+                characters=spec.characters,
+                episodes=spec.episodes,
+                quality=spec.quality,
+                resolution=spec.resolution,
+                frame_rate=spec.frame_rate,
+            )
+            chunk = self._create_chunk(
+                chunk_spec,
+                screenplay,
+                chunk_context=f"Production segment {chunk_index}. Continue the same story sequentially.",
+            )
+            summaries.append(chunk.summary)
+            for scene in chunk.scenes:
+                scene.scene_id = f"segment-{chunk_index:04d}-{scene.scene_id}"
+                all_scenes.append(scene)
+            remaining -= chunk_duration
+        return ProductionPlan(
+            scenes=all_scenes,
+            duration_seconds=spec.duration_seconds,
+            summary=" | ".join(summary for summary in summaries if summary),
+        )
+
+    def _create_chunk(
+        self,
+        spec: ProductionSpec,
+        screenplay: str,
+        chunk_context: str = "",
+    ) -> ProductionPlan:
         prompt = (
             "You are the production planner for GOLDEN AGE OF STUDIOS. Analyze the complete "
             "request and return only a JSON object with keys `summary` and `scenes`. Each scene "
@@ -32,6 +82,7 @@ class ProductionPlanner:
             "Create enough meaningful story scenes to cover the full requested duration. The sum "
             "of every scene's integer duration_seconds MUST equal the requested duration exactly. "
             "Do not pad runtime with frozen frames, loops, blank footage, or unrelated material.\n\n"
+            f"{chunk_context}\n"
             f"Requested duration: {spec.duration_seconds} seconds.\n"
             f"Production type: {spec.production_type}\n"
             f"Visual style: {spec.visual_style or 'Use the visual direction in the prompt.'}\n"

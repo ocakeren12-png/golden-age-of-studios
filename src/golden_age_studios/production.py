@@ -24,6 +24,7 @@ class ProductionEngine:
         width: int = 1920,
         height: int = 1080,
         frame_rate: int = 24,
+        output_format: str = "mp4",
     ) -> Path:
         if project.plan is None:
             raise ProductionError("The project has no production plan.")
@@ -41,6 +42,8 @@ class ProductionEngine:
 
         project.state = "generating"
         project.error = ""
+        for scene in project.plan.scenes:
+            project.scene_status.setdefault(scene.scene_id, "pending")
         self.store.save(project)
 
         ordered_clips: list[Path] = []
@@ -60,15 +63,20 @@ class ProductionEngine:
                                 f"{scene.duration_seconds}s planned."
                             )
                         ordered_clips.append(clip)
+                        project.scene_status[scene.scene_id] = "completed"
+                        self.store.save(project)
                         continue
                     except MediaError:
                         project.generated_clips.pop(scene.scene_id, None)
                         self.store.save(project)
 
             try:
+                project.scene_status[scene.scene_id] = "generating"
+                self.store.save(project)
                 clip = provider.generate_scene(project, scene, scene_dir)
             except (VideoProviderError, OSError) as error:
                 project.state = "failed"
+                project.scene_status[scene.scene_id] = "failed"
                 project.error = f"Scene {scene.scene_id} failed: {error}"
                 self.store.save(project)
                 raise ProductionError(project.error) from error
@@ -95,10 +103,12 @@ class ProductionEngine:
                 raise ProductionError(project.error) from error
 
             project.generated_clips[scene.scene_id] = str(clip)
+            project.scene_status[scene.scene_id] = "completed"
+            project.checkpoint["last_completed_scene"] = scene.scene_id
             self.store.save(project)
             ordered_clips.append(clip)
 
-        output_path = project_dir / "GOLDEN_AGE_OF_STUDIOS_FINAL.mp4"
+        output_path = project_dir / f"GOLDEN_AGE_OF_STUDIOS_FINAL.{output_format}"
         project.state = "assembling"
         self.store.save(project)
         try:
@@ -109,6 +119,7 @@ class ProductionEngine:
                 width=width,
                 height=height,
                 frame_rate=frame_rate,
+                output_format=output_format,
             )
         except MediaError as error:
             project.state = "failed"

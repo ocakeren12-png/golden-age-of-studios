@@ -101,6 +101,32 @@ class OllamaPlannerTests(unittest.TestCase):
         with self.assertRaisesRegex(OllamaError, "Choose an installed"):
             OllamaClient(self.base_url).chat_json("", "plan")
 
+    def test_10_hour_request_is_split_into_persistent_30_minute_chunks(self):
+        OllamaHandler.response_payload = {
+            "summary": "A chunk of the complete production.",
+            "scenes": [
+                {
+                    "scene_id": "scene",
+                    "description": "Continue the complete screenplay.",
+                    "duration_seconds": 1800,
+                    "characters": [],
+                    "location": "Story location",
+                    "dialogue": [],
+                    "continuity_notes": "Preserve continuity.",
+                }
+            ],
+        }
+        spec = ProductionSpec(
+            prompt="A complete 10-hour screenplay.",
+            duration_seconds=10 * 60 * 60,
+        )
+        OllamaHandler.response_payload["scenes"][0]["duration_seconds"] = 1800
+        plan = ProductionPlanner(OllamaClient(self.base_url), "local-model").create_plan(spec)
+        self.assertEqual(plan.duration_seconds, 10 * 60 * 60)
+        self.assertEqual(len(plan.scenes), 20)
+        chat_requests = [item for item in OllamaHandler.seen_requests if item[1] == "/api/chat"]
+        self.assertEqual(len(chat_requests), 20)
+
 
 if __name__ == "__main__":
     unittest.main()

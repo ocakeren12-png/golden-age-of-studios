@@ -74,6 +74,8 @@ class Project:
     generated_clips: dict[str, str] = field(default_factory=dict)
     error: str = ""
     export_path: str = ""
+    scene_status: dict[str, str] = field(default_factory=dict)
+    checkpoint: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def create(cls, title: str, spec: ProductionSpec) -> Project:
@@ -109,4 +111,6 @@ class Project:
             generated_clips=dict(data.get("generated_clips", {})),
             error=data.get("error", ""),
             export_path=data.get("export_path", ""),
+            scene_status=dict(data.get("scene_status", {})),
+            checkpoint=dict(data.get("checkpoint", {})),
         )

@@ -147,6 +147,7 @@ def export_concatenated_production(
     width: int = 1920,
     height: int = 1080,
     frame_rate: int = 24,
+    output_format: str = "mp4",
 ) -> MediaInfo:
     if not clips:
         raise MediaError("No generated video clips are available for export.")
@@ -177,6 +178,11 @@ def export_concatenated_production(
             "Generated footage runtime does not match the requested runtime: "
             f"{actual_duration:.3f}s actual, {requested_duration:.3f}s requested."
         )
+    output_format = output_format.lower().lstrip(".")
+    if output_format not in ("mp4", "mov", "mkv"):
+        raise MediaError("Output format must be MP4, MOV, or MKV.")
+    if output_format != "mp4" and not output_path.name.lower().endswith(f".{output_format}"):
+        raise MediaError(f"The output file extension must match {output_format.upper()}.")
     concat_list = output_path.parent / ".concat.txt"
     concat_list.write_text(
         "".join(f"file '{path.as_posix()}'\n" for path in normalized),

@@ -540,6 +540,28 @@ class StudiosApp:
         )
         self.style_entry.insert(0, "Cinematic animation, expressive lighting, coherent art direction")
         self.style_entry.pack(fill="x", ipady=8, pady=(6, 12))
+        quality_row = tk.Frame(form, bg=COLORS["background"])
+        quality_row.pack(fill="x", pady=(0, 12))
+        quality_left = tk.Frame(quality_row, bg=COLORS["background"])
+        quality_left.pack(side="left", fill="x", expand=True, padx=(0, 12))
+        quality_right = tk.Frame(quality_row, bg=COLORS["background"])
+        quality_right.pack(side="left", fill="x", expand=True)
+        self._label(quality_left, "Resolution")
+        self.resolution_box = ttk.Combobox(
+            quality_left,
+            values=("3840x2160", "1920x1080", "1280x720"),
+            state="readonly",
+        )
+        self.resolution_box.set("1920x1080")
+        self.resolution_box.pack(fill="x", ipady=5)
+        self._label(quality_right, "Frame rate")
+        self.frame_rate_box = ttk.Combobox(
+            quality_right,
+            values=("24", "25", "30", "60"),
+            state="readonly",
+        )
+        self.frame_rate_box.set("24")
+        self.frame_rate_box.pack(fill="x", ipady=5)
 
         self.fan_film_var = tk.BooleanVar(value=False)
         tk.Checkbutton(
@@ -775,6 +797,9 @@ class StudiosApp:
                 episodes=episodes,
                 characters=self.character_store.list_characters(),
                 fan_film=bool(self.fan_film_var.get()),
+                quality="Cinema",
+                resolution=self.resolution_box.get(),
+                frame_rate=int(self.frame_rate_box.get()),
             )
             project = Project.create(self.title_entry.get(), spec)
             self.store.create(project)
@@ -814,9 +839,9 @@ class StudiosApp:
             output = ProductionEngine(self.store).generate_and_export(
                 project,
                 provider,
-                width=1920,
-                height=1080,
-                frame_rate=24,
+                width=int(project.spec.resolution.split("x")[0]),
+                height=int(project.spec.resolution.split("x")[1]),
+                frame_rate=project.spec.frame_rate,
             )
             self.events.put(("planned", project.project_id, f"Completed export: {output}"))
         except (OllamaError, PlanningError, ProductionError, VideoProviderError, OSError, ValueError) as error:
@@ -877,7 +902,8 @@ class StudiosApp:
                     "end",
                     f"{scene.scene_id}  •  {scene.duration_seconds}s\n"
                     f"{scene.description}\n"
-                    f"Location: {scene.location or 'Not specified'}\n\n",
+                    f"Location: {scene.location or 'Not specified'}  •  "
+                    f"Status: {project.scene_status.get(scene.scene_id, 'pending')}\n\n",
                 )
         if project.error:
             self.progress_details.insert("end", f"Production notice\n{project.error}\n")

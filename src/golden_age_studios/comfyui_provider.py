@@ -4,6 +4,7 @@ import json
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 from pathlib import Path
 from uuid import uuid4
 
@@ -23,34 +24,24 @@ class ComfyUIProvider:
             f"{scene.description} Location: {scene.location or 'as described in the screenplay'}. "
             f"Character consistency notes: {scene.continuity_notes or 'preserve established identity'}"
         )
-        payload = {
-            "prompt": {
-                "3": {
-                    "class_type": "KSampler",
-                    "inputs": {
-                        "cfg": 7.5,
-                        "denoise": 1,
-                        "model": ["4", 0],
-                        "negative": ["7", 0],
-                        "positive": ["6", 0],
-                        "sampler_name": "euler",
-                        "scheduler": "normal",
-                        "seed": int(time.time_ns() % 2**63),
-                        "steps": 20,
-                    },
-                },
-                "4": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "model.safetensors"}},
-                "6": {
-                    "class_type": "CLIPTextEncode",
-                    "inputs": {"clip": ["4", 1], "text": prompt},
-                },
-                "7": {
-                    "class_type": "CLIPTextEncode",
-                    "inputs": {"clip": ["4", 1], "text": "blurry, duplicate, deformed, generic AI artifact"},
-                },
-            },
-            "client_id": str(uuid4()),
-        }
+        workflow_path = Path(__import__("os").environ.get("GAS_COMFY_WORKFLOW", ""))
+        if workflow_path.is_file():
+            try:
+                workflow = json.loads(workflow_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as error:
+                raise VideoProviderError(f"ComfyUI workflow is invalid: {error}") from error
+        else:
+            raise VideoProviderError(
+                "ComfyUI requires a verified workflow JSON. Set GAS_COMFY_WORKFLOW "
+                "to the exported workflow API file."
+            )
+        for node in workflow.values():
+            if not isinstance(node, dict):
+                continue
+            inputs = node.get("inputs")
+            if node.get("class_type") == "CLIPTextEncode" and isinstance(inputs, dict):
+                inputs["text"] = prompt
+        payload = {"prompt": workflow, "client_id": str(uuid4())}
         try:
             request = urllib.request.Request(
                 f"{self.base_url}/prompt",
@@ -68,7 +59,48 @@ class ComfyUIProvider:
             raise VideoProviderError("ComfyUI did not return a prompt ID.")
         output_dir.mkdir(parents=True, exist_ok=True)
         output_path = output_dir / f"{scene.scene_id}.mp4"
+        deadline = time.time() + 3600
+        while time.time() < deadline:
+            try:
+                with urllib.request.urlopen(f"{self.base_url}/history/{prompt_id}", timeout=30) as response:
+                    history = json.loads(response.read().decode("utf-8"))
+            except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, json.JSONDecodeError) as error:
+                raise VideoProviderError(f"ComfyUI history could not be read: {error}") from error
+            record = history.get(prompt_id)
+            if record:
+                if record.get("status", {}).get("status_str") == "error":
+                    raise VideoProviderError(
+                        f"ComfyUI workflow failed for scene {scene.scene_id}: "
+                        f"{record.get('status', {}).get('messages', 'unknown error')}"
+                    )
+                outputs = record.get("outputs", {})
+                for node_output in outputs.values():
+                    for kind in ("videos", "gifs", "images"):
+                        for asset in node_output.get(kind, []):
+                            filename = asset.get("filename")
+                            subfolder = asset.get("subfolder", "")
+                            if not filename:
+                                continue
+                            params = urllib.parse.urlencode({
+                                "filename": filename,
+                                "subfolder": subfolder,
+                                "type": asset.get("type", "output"),
+                            })
+                            try:
+                                with urllib.request.urlopen(
+                                    f"{self.base_url}/view?{params}",
+                                    timeout=300,
+                                ) as response:
+                                    data = response.read()
+                            except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError) as error:
+                                raise VideoProviderError(
+                                    f"ComfyUI output download failed: {error}"
+                                ) from error
+                            if len(data) < 100:
+                                continue
+                            output_path.write_bytes(data)
+                            return output_path
+            time.sleep(2)
         raise VideoProviderError(
-            "ComfyUI is connected, but no verified video workflow and model checkpoint are configured "
-            f"for scene {scene.scene_id}. The workflow is queued only as a provider integration contract."
+            f"ComfyUI did not return a scene output within 60 minutes for {scene.scene_id}."
         )

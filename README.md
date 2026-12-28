@@ -16,6 +16,7 @@ The interface follows the company's black-and-metallic-gold identity. Neonverse 
 - Movie and television-series creation, with individual episode runtimes and a `+` episode control.
 - Complete screenplay and prompt entry, character reference upload, fan-film classification, style, and quality settings.
 - Arbitrary positive runtimes in minutes or `HH:MM:SS`, including 10-hour and longer practical targets.
+- Long productions are planned in persistent 30-minute chunks, with exact aggregate runtime validation.
 - Real Ollama `/api/tags`, `/api/chat`, and `/api/pull` integration.
 - Scene-plan validation that rejects plans unless every scene duration exactly covers the requested runtime.
 - FFmpeg probing, normalization, concatenation, and exact output-runtime validation.
