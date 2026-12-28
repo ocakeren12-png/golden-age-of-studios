@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +24,18 @@ class MediaInfo:
 
 def find_executable(name: str) -> str:
     executable = shutil.which(name)
+    if not executable:
+        bundled_root = getattr(sys, "_MEIPASS", "")
+        candidates = []
+        if bundled_root:
+            root = Path(bundled_root)
+            candidates.extend((root / name, root / "bin" / name))
+            if sys.platform == "win32" and not name.lower().endswith(".exe"):
+                candidates.extend((root / f"{name}.exe", root / "bin" / f"{name}.exe"))
+        for candidate in candidates:
+            if candidate.is_file():
+                executable = str(candidate)
+                break
     if not executable:
         raise MediaError(f"{name} is not installed or is not on PATH.")
     return executable

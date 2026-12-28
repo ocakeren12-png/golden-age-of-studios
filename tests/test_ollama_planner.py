@@ -1,7 +1,9 @@
 import json
+import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 from golden_age_studios.models import ProductionSpec
 from golden_age_studios.ollama import OllamaClient, OllamaError
@@ -110,6 +112,65 @@ class OllamaPlannerTests(unittest.TestCase):
         self.assertEqual(plan.duration_seconds, 600)
         self.assertEqual(sum(scene.duration_seconds for scene in plan.scenes), 600)
         self.assertTrue(all(scene.description for scene in plan.scenes))
+
+    def test_long_offline_fallback_preserves_each_screenplay_scene_once(self):
+        screenplay = (
+            "INT. LAB - NIGHT\nMara finds a radio.\n\n"
+            "EXT. STREET - DAWN\nMara follows the signal.\n\n"
+            "INT. TOWER - DAY\nMara shuts down the transmitter."
+        )
+        spec = ProductionSpec(
+            prompt="A complete story.",
+            duration_seconds=40 * 60,
+            production_type="Film",
+        )
+        plan = ProductionPlanner(OllamaClient("http://127.0.0.1:1"), "")._fallback_plan(
+            spec, screenplay
+        )
+        joined = "\n".join(scene.description for scene in plan.scenes)
+        for marker in ("finds a radio", "follows the signal", "shuts down the transmitter"):
+            self.assertEqual(joined.count(marker), 1)
+        self.assertEqual(len(plan.scenes), 3)
+        self.assertEqual(sum(scene.duration_seconds for scene in plan.scenes), 2400)
+
+    def test_long_offline_planning_falls_back_once_not_once_per_chunk(self):
+        screenplay = (
+            "INT. ARCHIVE - NIGHT\nA discovery.\n\n"
+            "EXT. BRIDGE - DAWN\nA pursuit.\n\n"
+            "INT. CONTROL ROOM - DAY\nA resolution."
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "feature.fountain"
+            path.write_text(screenplay, encoding="utf-8")
+            spec = ProductionSpec(
+                prompt="A complete feature screenplay.",
+                duration_seconds=40 * 60,
+                screenplay_path=str(path),
+            )
+            plan = ProductionPlanner(OllamaClient("http://127.0.0.1:1"), "").create_plan(spec)
+        joined = "\n".join(scene.description for scene in plan.scenes)
+        self.assertEqual(joined.count("A discovery."), 1)
+        self.assertEqual(joined.count("A pursuit."), 1)
+        self.assertEqual(joined.count("A resolution."), 1)
+        self.assertEqual(sum(scene.duration_seconds for scene in plan.scenes), 2400)
+
+    def test_series_plans_only_populated_episodes_with_individual_runtimes(self):
+        episodes = [
+            {"title": "Pilot", "runtime_seconds": 600, "screenplay": "INT. STATION - NIGHT\nA discovery."},
+            {"title": "", "runtime_seconds": 900, "screenplay": ""},
+            {"title": "Finale", "runtime_seconds": 1200, "screenplay": "EXT. ROOFTOP - DAWN\nA resolution."},
+        ]
+        spec = ProductionSpec(
+            prompt="A complete series.",
+            duration_seconds=1800,
+            production_type="Television series",
+            episodes=episodes,
+        )
+        plan = ProductionPlanner(OllamaClient("http://127.0.0.1:1"), "").create_plan(spec)
+        self.assertEqual(plan.duration_seconds, 1800)
+        self.assertEqual(sum(scene.duration_seconds for scene in plan.scenes), 1800)
+        self.assertTrue(all(scene.scene_id.startswith(("episode-001-", "episode-002-")) for scene in plan.scenes))
+        self.assertEqual([scene.duration_seconds for scene in plan.scenes], [600, 1200])
 
     def test_10_hour_request_is_split_into_persistent_30_minute_chunks(self):
         OllamaHandler.response_payload = {

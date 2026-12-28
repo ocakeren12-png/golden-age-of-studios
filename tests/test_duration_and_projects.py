@@ -15,6 +15,8 @@ from golden_age_studios.media import probe_media
 from golden_age_studios.secret_store import SecretStore
 from golden_age_studios.audio_assets import CURATED_TRACKS, generate_cc0_track, select_track
 from golden_age_studios.quality_control import analyze_media
+from golden_age_studios.settings import AppSettings, SettingsStore
+from golden_age_studios.video_providers import discover_video_providers
 
 
 class DurationTests(unittest.TestCase):
@@ -41,6 +43,25 @@ class DurationTests(unittest.TestCase):
 
 
 class ProjectTests(unittest.TestCase):
+    def test_provider_settings_round_trip_and_discovery_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SettingsStore(Path(directory) / "settings.json")
+            settings = AppSettings(
+                provider_type="comfyui",
+                provider_url="http://127.0.0.1:8188",
+                comfy_workflow_path="/tmp/workflow.json",
+            )
+            store.save(settings)
+            restored = store.load()
+        self.assertEqual(restored.provider_type, "comfyui")
+        providers = discover_video_providers(
+            provider_type=restored.provider_type,
+            provider_url=restored.provider_url,
+            workflow_path=restored.comfy_workflow_path,
+        )
+        self.assertEqual(providers[-1].name, "ComfyUI (Local)")
+        self.assertEqual(providers[-1].provider.workflow_path, "/tmp/workflow.json")
+
     def test_provider_secret_store_round_trip_and_permissions(self):
         with tempfile.TemporaryDirectory() as directory:
             store = SecretStore(Path(directory) / "secrets.json")
@@ -220,7 +241,7 @@ class LocalProviderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             spec = ProductionSpec(
                 prompt="A complete local test story.",
-                duration_seconds=2,
+                duration_seconds=5,
                 production_type="Film",
                 visual_style="Cinematic",
             )
@@ -228,8 +249,11 @@ class LocalProviderTests(unittest.TestCase):
             scene = Scene(
                 scene_id="scene-1",
                 description="A title card for the opening scene.",
-                duration_seconds=2,
-                dialogue=[],
+                duration_seconds=5,
+                dialogue=[
+                    {"character": "Mara", "line": "The signal is real."},
+                    {"character": "Mara", "line": "We should follow it."},
+                ],
             )
             output = LocalCinematicProvider().generate_scene(
                 project,
@@ -239,7 +263,7 @@ class LocalProviderTests(unittest.TestCase):
             self.assertTrue(output.is_file())
             info = probe_media(output)
             self.assertTrue(info.has_video)
-            self.assertAlmostEqual(info.duration, 2.0, delta=0.15)
+            self.assertAlmostEqual(info.duration, 5.0, delta=0.15)
 
 
 if __name__ == "__main__":

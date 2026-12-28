@@ -9,6 +9,7 @@ from .audio import AudioError, synthesize_dialogue
 from .models import Project, Scene
 from .video_providers import VideoProviderError
 from .audio_assets import generate_cc0_track, select_track
+from .media import probe_media
 
 
 class LocalCinematicProvider:
@@ -42,9 +43,17 @@ class LocalCinematicProvider:
                 wav = output_dir / f"{scene.scene_id}-{index:04d}.wav"
                 try:
                     synthesize_dialogue(character, line, wav)
-                    spoken.append(wav)
-                except AudioError:
-                    continue
+                except AudioError as error:
+                    raise VideoProviderError(
+                        f"Dialogue for {character} could not be synthesized: {error}"
+                    ) from error
+                spoken.append(wav)
+        spoken_durations = [probe_media(path).duration for path in spoken]
+        if sum(spoken_durations) > duration:
+            raise VideoProviderError(
+                f"Scene {scene.scene_id} dialogue needs {sum(spoken_durations):.1f}s, "
+                f"but the scene is planned for {duration}s."
+            )
         track = select_track(scene.description, scene.location)
         music_path = output_dir / f"{scene.scene_id}-music.m4a"
         try:
@@ -80,13 +89,24 @@ class LocalCinematicProvider:
             if music_path:
                 command.extend(["-i", str(music_path)])
 
-            audio_inputs = "[1:a]volume=0.15[ambience]"
-            for index in range(len(spoken)):
-                audio_inputs += f"[{index + 2}:a]"
+            audio_inputs = "[1:a]volume=0.12[ambience];"
+            delay_ms = 0
+            mix_labels = ["[ambience]"]
+            for index, spoken_duration in enumerate(spoken_durations):
+                label = f"voice{index}"
+                audio_index = index + 2
+                audio_inputs += (
+                    f"[{audio_index}:a]adelay={delay_ms}|{delay_ms},"
+                    f"volume=0.9[{label}];"
+                )
+                mix_labels.append(f"[{label}]")
+                delay_ms += int(spoken_duration * 1000)
             if music_path:
-                audio_inputs += f"[{len(spoken) + 2}:a]"
-            audio_inputs += (
-                f"amix=inputs={len(spoken) + (2 if music_path else 1)}:duration=longest:"
+                music_index = len(spoken) + 2
+                audio_inputs += f"[{music_index}:a]volume=0.18[music];"
+                mix_labels.append("[music]")
+            audio_inputs += "".join(mix_labels) + (
+                f"amix=inputs={len(mix_labels)}:duration=longest:"
                 "normalize=0,apad,atrim=duration="
                 f"{duration}[audio]"
             )

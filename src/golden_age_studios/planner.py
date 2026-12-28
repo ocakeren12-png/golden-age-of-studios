@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from .models import ProductionPlan, ProductionSpec, Scene
@@ -23,34 +24,94 @@ class ProductionPlanner:
             except (OSError, UnicodeError) as error:
                 raise PlanningError(f"Could not read screenplay file: {error}") from error
 
+        if not self.model.strip():
+            if spec.episodes:
+                return self._create_episode_plan(spec)
+            return self._fallback_plan(spec, screenplay)
+        if spec.episodes:
+            return self._create_episode_plan(spec)
         if spec.duration_seconds > 1800:
             return self._create_chunked_plan(spec, screenplay)
         return self._create_chunk(spec, screenplay)
+
+    def _create_episode_plan(self, spec: ProductionSpec) -> ProductionPlan:
+        populated = [
+            episode for episode in spec.episodes
+            if str(episode.get("screenplay", "")).strip()
+            or str(episode.get("title", "")).strip()
+        ]
+        if not populated:
+            raise PlanningError("The series has no populated episodes.")
+
+        scenes = []
+        summaries = []
+        for episode_index, episode in enumerate(populated, start=1):
+            try:
+                runtime = int(episode["runtime_seconds"])
+            except (KeyError, TypeError, ValueError) as error:
+                raise PlanningError(
+                    f"Episode {episode_index} has no valid runtime."
+                ) from error
+            if runtime <= 0:
+                raise PlanningError(f"Episode {episode_index} runtime must be positive.")
+
+            title = str(episode.get("title", "")).strip() or f"Episode {episode_index}"
+            episode_prompt = (
+                f"Series: {spec.title or spec.prompt}\n"
+                f"Episode {episode_index}: {title}\n"
+                f"Episode description: {episode.get('description', '')}\n"
+                f"Maintain the series continuity from preceding episodes. "
+                f"Use only this episode's supplied screenplay."
+            )
+            episode_spec = ProductionSpec(
+                prompt=episode_prompt,
+                duration_seconds=runtime,
+                production_type="Television episode",
+                visual_style=spec.visual_style,
+                reference_images=spec.reference_images,
+                title=title,
+                fan_film=spec.fan_film,
+                characters=spec.characters,
+                quality=spec.quality,
+                resolution=spec.resolution,
+                frame_rate=spec.frame_rate,
+            )
+            screenplay = str(episode.get("screenplay", ""))
+            if not self.model.strip():
+                episode_plan = self._fallback_plan(episode_spec, screenplay or episode_prompt)
+            elif runtime > 1800:
+                episode_plan = self._create_chunked_plan(episode_spec, screenplay)
+            else:
+                episode_plan = self._create_chunk(episode_spec, screenplay)
+            summaries.append(f"{title}: {episode_plan.summary}")
+            for scene in episode_plan.scenes:
+                scene.scene_id = f"episode-{episode_index:03d}-{scene.scene_id}"
+                scenes.append(scene)
+
+        return ProductionPlan(
+            scenes=scenes,
+            duration_seconds=sum(
+                int(episode["runtime_seconds"]) for episode in populated
+            ),
+            summary=" | ".join(summaries),
+        )
 
     def _fallback_plan(self, spec: ProductionSpec, screenplay: str) -> ProductionPlan:
         source = screenplay.strip() or spec.prompt.strip()
         if not source:
             raise PlanningError("The screenplay or production prompt is empty.")
 
-        blocks = [
-            block.strip()
-            for block in source.replace("\r\n", "\n").split("\n\n")
-            if block.strip()
-        ]
-        if len(blocks) == 1:
-            lines = [line.strip() for line in source.splitlines() if line.strip()]
-            blocks = lines or [source]
-
-        scene_count = max(1, round(spec.duration_seconds / 300))
-        if len(blocks) < scene_count:
-            scene_count = max(1, len(blocks))
+        blocks = self._screenplay_blocks(source)
+        if len(blocks) > spec.duration_seconds:
+            groups = [[] for _ in range(spec.duration_seconds)]
+            for index, block in enumerate(blocks):
+                groups[min(index * spec.duration_seconds // len(blocks), spec.duration_seconds - 1)].append(block)
+            blocks = ["\n\n".join(group) for group in groups if group]
 
         scenes = []
-        for index in range(scene_count):
-            block = blocks[index % len(blocks)]
-            duration = spec.duration_seconds // scene_count
-            if index < spec.duration_seconds % scene_count:
-                duration += 1
+        base_duration, extra_seconds = divmod(spec.duration_seconds, len(blocks))
+        for index, block in enumerate(blocks):
+            duration = base_duration + (1 if index < extra_seconds else 0)
 
             dialogue = []
             for line in block.splitlines():
@@ -68,7 +129,7 @@ class ProductionPlanner:
             scenes.append(
                 Scene(
                     scene_id=f"scene-{index + 1:04d}",
-                    description=block[:600],
+                    description=block,
                     duration_seconds=duration,
                     location=location,
                     dialogue=dialogue,
@@ -81,40 +142,78 @@ class ProductionPlanner:
             summary="Deterministic screenplay segmentation plan (Ollama unavailable).",
         )
 
+    @staticmethod
+    def _screenplay_blocks(source: str) -> list[str]:
+        normalized = source.replace("\r\n", "\n").replace("\r", "\n").strip()
+        if not normalized:
+            return []
+        paragraphs = [part.strip() for part in re.split(r"\n\s*\n", normalized) if part.strip()]
+        blocks = []
+        current = []
+        for paragraph in paragraphs:
+            heading = paragraph.splitlines()[0].strip().upper()
+            begins_scene = heading.startswith(("INT.", "EXT.", "INT/EXT.", "I/E."))
+            if begins_scene and current:
+                blocks.append("\n\n".join(current))
+                current = []
+            current.append(paragraph)
+        if current:
+            blocks.append("\n\n".join(current))
+
+        if len(blocks) == 1 and len(normalized) > 1600:
+            sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'])", normalized)
+            if len(sentences) > 1:
+                blocks = []
+                buffer = []
+                size = 0
+                for sentence in sentences:
+                    if buffer and size + len(sentence) > 1200:
+                        blocks.append(" ".join(buffer))
+                        buffer = []
+                        size = 0
+                    buffer.append(sentence)
+                    size += len(sentence) + 1
+                if buffer:
+                    blocks.append(" ".join(buffer))
+        return blocks
+
     def _create_chunked_plan(self, spec: ProductionSpec, screenplay: str) -> ProductionPlan:
         chunk_seconds = 1800
         remaining = spec.duration_seconds
         all_scenes = []
         summaries = []
         chunk_index = 0
-        while remaining > 0:
-            chunk_duration = min(chunk_seconds, remaining)
-            chunk_index += 1
-            chunk_spec = ProductionSpec(
-                prompt=spec.prompt,
-                duration_seconds=chunk_duration,
-                production_type=spec.production_type,
-                visual_style=spec.visual_style,
-                screenplay_path="",
-                reference_images=spec.reference_images,
-                title=spec.title,
-                fan_film=spec.fan_film,
-                characters=spec.characters,
-                episodes=spec.episodes,
-                quality=spec.quality,
-                resolution=spec.resolution,
-                frame_rate=spec.frame_rate,
-            )
-            chunk = self._create_chunk(
-                chunk_spec,
-                screenplay,
-                chunk_context=f"Production segment {chunk_index}. Continue the same story sequentially.",
-            )
-            summaries.append(chunk.summary)
-            for scene in chunk.scenes:
-                scene.scene_id = f"segment-{chunk_index:04d}-{scene.scene_id}"
-                all_scenes.append(scene)
-            remaining -= chunk_duration
+        try:
+            while remaining > 0:
+                chunk_duration = min(chunk_seconds, remaining)
+                chunk_index += 1
+                chunk_spec = ProductionSpec(
+                    prompt=spec.prompt,
+                    duration_seconds=chunk_duration,
+                    production_type=spec.production_type,
+                    visual_style=spec.visual_style,
+                    screenplay_path="",
+                    reference_images=spec.reference_images,
+                    title=spec.title,
+                    fan_film=spec.fan_film,
+                    characters=spec.characters,
+                    episodes=spec.episodes,
+                    quality=spec.quality,
+                    resolution=spec.resolution,
+                    frame_rate=spec.frame_rate,
+                )
+                chunk = self._create_chunk(
+                    chunk_spec,
+                    screenplay,
+                    chunk_context=f"Production segment {chunk_index}. Continue the same story sequentially.",
+                )
+                summaries.append(chunk.summary)
+                for scene in chunk.scenes:
+                    scene.scene_id = f"segment-{chunk_index:04d}-{scene.scene_id}"
+                    all_scenes.append(scene)
+                remaining -= chunk_duration
+        except OllamaError:
+            return self._fallback_plan(spec, screenplay)
         return ProductionPlan(
             scenes=all_scenes,
             duration_seconds=spec.duration_seconds,
@@ -167,7 +266,7 @@ class ProductionPlanner:
                 summary=str(result.get("summary", "")),
             )
         except OllamaError:
-            return self._fallback_plan(spec, screenplay)
+            raise
         except (KeyError, TypeError, ValueError) as error:
             raise PlanningError(
                 "Ollama returned a plan that is incomplete or whose scene durations do not "

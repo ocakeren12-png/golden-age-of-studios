@@ -13,6 +13,8 @@ class AppSettings:
     ollama_model: str = ""
     onboarding_complete: bool = False
     provider_url: str = ""
+    provider_type: str = "local"
+    comfy_workflow_path: str = ""
     telemetry_enabled: bool = False
 
 

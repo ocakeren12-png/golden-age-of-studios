@@ -25,20 +25,34 @@ class ProviderInfo:
     provider: VideoProvider
 
 
-def discover_video_providers() -> list[ProviderInfo]:
+def discover_video_providers(
+    *,
+    provider_type: str = "local",
+    provider_url: str = "",
+    workflow_path: str = "",
+) -> list[ProviderInfo]:
     from .local_provider import LocalCinematicProvider
     from .remote_provider import OpenAICompatibleVideoProvider
-    import os
+    from .comfyui_provider import ComfyUIProvider
 
     providers: list[ProviderInfo] = [
         ProviderInfo(name="Local cinematic renderer", provider=LocalCinematicProvider())
     ]
-    remote_url = os.environ.get("GAS_VIDEO_PROVIDER_URL", "")
-    if remote_url:
+    if provider_type == "comfyui":
+        providers.append(
+            ProviderInfo(
+                name="ComfyUI (Local)",
+                provider=ComfyUIProvider(
+                    provider_url or "http://127.0.0.1:8188",
+                    workflow_path,
+                ),
+            )
+        )
+    elif provider_type == "remote":
         providers.append(
             ProviderInfo(
                 name="OpenAI-compatible video provider",
-                provider=OpenAICompatibleVideoProvider(remote_url),
+                provider=OpenAICompatibleVideoProvider(provider_url),
             )
         )
     try:

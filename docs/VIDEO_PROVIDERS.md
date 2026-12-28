@@ -1,12 +1,13 @@
 # Video-provider integration notes
 
-No video provider is enabled in this pre-alpha checkout. Provider selection requires research against current official API documentation and authorization for any paid service. No endpoint, pricing, duration limit, or capability is assumed here.
+The discovery group is `golden_age_studios.video_providers`. An entry point must construct an adapter with a user-readable `name` and `generate_scene(project, scene, output_dir) -> pathlib.Path`. Its output must be genuine playable video with the scene's planned duration. The production engine checkpoints each validated scene and checks final runtime and media integrity.
 
-The discovery group is `golden_age_studios.video_providers`. An entry point must construct an adapter with:
+## Local ComfyUI
 
-- `name`: a user-readable provider name.
-- `generate_scene(project, scene, output_dir) -> pathlib.Path`: generate genuine scene footage and return the resulting file.
+Select `comfyui` in Settings, enter the ComfyUI URL, and choose a ComfyUI API-format workflow JSON. The workflow must produce a video or GIF output; image-only workflows are not treated as finished scenes. To have scene prompts inserted automatically, put `{{PROMPT}}` and optionally `{{NEGATIVE_PROMPT}}` in the workflow text-encode nodes. The user must install compatible checkpoints and video nodes in ComfyUI.
 
-The current app only discovers providers after a valid Ollama plan; it does not yet invoke adapters, authorize spend, synthesize voices, assemble timelines, or export media. An adapter is not production-ready until a separately implemented pipeline handles consent, cost estimation, retries, persistence, real media validation, and exact final runtime verification.
+## Remote OpenAI-compatible provider
 
-Before implementing an adapter, document the provider's actual API availability, reference-image behavior, clip limits, resolution/frame-rate constraints, commercial rights, rate limits, and cost. Never store API keys in the project or commit them.
+Select `remote`, set a provider base URL, and enter its API key. The adapter expects a `POST /v1/videos` request returning a job `id`, a `GET /v1/videos/{id}` status endpoint, and a completed `download_url` or `url`. Provider pricing, privacy, duration limits, permissions, and output format vary; verify the service contract before use. The key is stored locally with restrictive file permissions, not in project data.
+
+The built-in local renderer is a lightweight offline fallback. It can synthesize an illustrative image-card scene with generated music and speech; it is not a photorealistic video-generation model and must not be described as one.

@@ -2,16 +2,12 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-import sys
-import webbrowser
 from pathlib import Path
-import hashlib
 import os
 import tarfile
 import urllib.request
 import urllib.error
 import platform
-import tempfile
 
 
 class OllamaProvisionError(RuntimeError):
@@ -52,6 +48,7 @@ def start_ollama(url: str = "http://127.0.0.1:11434", executable: str | None = N
         environment["LD_LIBRARY_PATH"] = ":".join(
             [path for path in library_roots if path] + ([existing] if existing else [])
         )
+        environment["OLLAMA_HOST"] = url
         subprocess.Popen(
             [executable, "serve"],
             stdout=subprocess.DEVNULL,
@@ -121,14 +118,16 @@ def ensure_ollama() -> str:
             if candidate.is_file():
                 executable = candidate
         elif url.endswith(".tgz"):
-            import gzip
-            import shutil as sh
-            import tarfile
             with tarfile.open(archive, "r:gz") as bundle:
-                bundle.extractall(destination)
+                bundle.extractall(destination, filter="data")
         elif url.endswith(".zip"):
             import zipfile
             with zipfile.ZipFile(archive) as bundle:
+                root = destination.resolve()
+                for member in bundle.infolist():
+                    target = (destination / member.filename).resolve()
+                    if root not in target.parents and target != root:
+                        raise OllamaProvisionError("Ollama archive contains an unsafe path.")
                 bundle.extractall(destination)
     except (OSError, subprocess.CalledProcessError, tarfile.TarError) as error:
         raise OllamaProvisionError(f"Ollama archive could not be installed: {error}") from error
@@ -140,5 +139,6 @@ def ensure_ollama() -> str:
     ):
         if candidate.is_file():
             candidate.chmod(candidate.stat().st_mode | 0o111)
+            archive.unlink(missing_ok=True)
             return str(candidate)
     raise OllamaProvisionError("Ollama downloaded but its executable was not found.")

@@ -15,8 +15,13 @@ from .video_providers import VideoProviderError
 class ComfyUIProvider:
     name = "ComfyUI (Local)"
 
-    def __init__(self, base_url: str = "http://127.0.0.1:8188") -> None:
+    def __init__(
+        self,
+        base_url: str = "http://127.0.0.1:8188",
+        workflow_path: str = "",
+    ) -> None:
         self.base_url = base_url.rstrip("/")
+        self.workflow_path = workflow_path
 
     def generate_scene(self, project: Project, scene: Scene, output_dir: Path) -> Path:
         prompt = (
@@ -24,7 +29,10 @@ class ComfyUIProvider:
             f"{scene.description} Location: {scene.location or 'as described in the screenplay'}. "
             f"Character consistency notes: {scene.continuity_notes or 'preserve established identity'}"
         )
-        workflow_path = Path(__import__("os").environ.get("GAS_COMFY_WORKFLOW", ""))
+        workflow_path = Path(
+            self.workflow_path
+            or __import__("os").environ.get("GAS_COMFY_WORKFLOW", "")
+        )
         if workflow_path.is_file():
             try:
                 workflow = json.loads(workflow_path.read_text(encoding="utf-8"))
@@ -32,15 +40,18 @@ class ComfyUIProvider:
                 raise VideoProviderError(f"ComfyUI workflow is invalid: {error}") from error
         else:
             raise VideoProviderError(
-                "ComfyUI requires a verified workflow JSON. Set GAS_COMFY_WORKFLOW "
-                "to the exported workflow API file."
+                "ComfyUI requires a verified workflow JSON selected in Settings."
             )
         for node in workflow.values():
             if not isinstance(node, dict):
                 continue
             inputs = node.get("inputs")
-            if node.get("class_type") == "CLIPTextEncode" and isinstance(inputs, dict):
-                inputs["text"] = prompt
+            if isinstance(inputs, dict):
+                for key, value in list(inputs.items()):
+                    if value == "{{PROMPT}}":
+                        inputs[key] = prompt
+                    elif value == "{{NEGATIVE_PROMPT}}":
+                        inputs[key] = "blurry, duplicate, deformed, watermark"
         payload = {"prompt": workflow, "client_id": str(uuid4())}
         try:
             request = urllib.request.Request(
@@ -58,7 +69,6 @@ class ComfyUIProvider:
         if not prompt_id:
             raise VideoProviderError("ComfyUI did not return a prompt ID.")
         output_dir.mkdir(parents=True, exist_ok=True)
-        output_path = output_dir / f"{scene.scene_id}.mp4"
         deadline = time.time() + 3600
         while time.time() < deadline:
             try:
@@ -75,12 +85,14 @@ class ComfyUIProvider:
                     )
                 outputs = record.get("outputs", {})
                 for node_output in outputs.values():
-                    for kind in ("videos", "gifs", "images"):
+                    for kind in ("videos", "gifs"):
                         for asset in node_output.get(kind, []):
                             filename = asset.get("filename")
                             subfolder = asset.get("subfolder", "")
                             if not filename:
                                 continue
+                            suffix = Path(filename).suffix or ".mp4"
+                            output_path = output_dir / f"{scene.scene_id}{suffix}"
                             params = urllib.parse.urlencode({
                                 "filename": filename,
                                 "subfolder": subfolder,

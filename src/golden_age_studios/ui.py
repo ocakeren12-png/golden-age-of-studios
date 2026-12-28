@@ -59,9 +59,12 @@ class StudiosApp:
         self.settings_store = SettingsStore()
         self.settings = self.settings_store.load()
         for saved_project in self.store.list_projects():
-            if saved_project.state == "planning":
-                saved_project.state = "draft"
-                saved_project.error = "Planning was interrupted. Retry planning when ready."
+            if saved_project.state in ("planning", "planned", "generating", "assembling"):
+                saved_project.state = "failed"
+                saved_project.error = (
+                    "Production was interrupted. Completed scenes are preserved; "
+                    "retry to continue from the last checkpoint."
+                )
                 self.store.save(saved_project)
         self.events: queue.Queue[tuple[str, str, str]] = queue.Queue()
         self.current_project: Project | None = None
@@ -529,7 +532,7 @@ class StudiosApp:
         self.episode_cards: list[dict[str, tk.Widget]] = []
         for index in range(8):
             self._add_episode_card(index + 1)
-        tk.Button(
+        self.add_episode_button = tk.Button(
             self.episode_frame,
             text="+",
             command=self._add_next_episode,
@@ -539,7 +542,8 @@ class StudiosApp:
             width=4,
             pady=6,
             font=("Arial", 12, "bold"),
-        ).pack(anchor="w", pady=(8, 0))
+        )
+        self.add_episode_button.pack(anchor="w", pady=(8, 0))
         self.episode_frame.pack_forget()
         self.type_box.bind("<<ComboboxSelected>>", self._toggle_episode_editor)
 
@@ -747,6 +751,7 @@ class StudiosApp:
             card, bg=COLORS["surface_raised"], fg=COLORS["text"],
             insertbackground=COLORS["text"], relief="flat",
         )
+        runtime.insert(0, "45")
         runtime.pack(fill="x", pady=(0, 4), ipady=5)
         screenplay = tk.Text(
             card, height=5, bg=COLORS["surface_raised"], fg=COLORS["text"],
@@ -814,11 +819,12 @@ class StudiosApp:
                     self.episode_cards[target],
                     self.episode_cards[index],
                 )
-                card["frame"].pack_forget()
-                target_card = self.episode_cards[index]
-                target_card["frame"].pack_forget()
+                for ordered in self.episode_cards:
+                    ordered["frame"].pack_forget()
                 for ordered in self.episode_cards:
                     ordered["frame"].pack(fill="x", pady=4)
+                self.add_episode_button.pack_forget()
+                self.add_episode_button.pack(anchor="w", pady=(8, 0))
                 return
 
     def _start_production(self) -> None:
@@ -833,8 +839,6 @@ class StudiosApp:
                     runtime_text = card["runtime"].get().strip()
                     if not title and not screenplay:
                         continue
-                    if not runtime_text:
-                        runtime_text = "45"
                     episodes.append({
                         "title": title or f"Episode {len(episodes) + 1}",
                         "runtime_seconds": parse_duration(runtime_text),
@@ -863,6 +867,7 @@ class StudiosApp:
                 frame_rate=int(self.frame_rate_box.get()),
             )
             project = Project.create(self.title_entry.get(), spec)
+            project.checkpoint["export_format"] = self.export_format_box.get().lower()
             self.store.create(project)
         except (OSError, ValueError) as error:
             messagebox.showerror("Production not started", str(error), parent=self.root)
@@ -873,17 +878,37 @@ class StudiosApp:
 
     def _plan_project(self, project: Project) -> None:
         try:
-            client = OllamaClient(self.settings.ollama_url)
-            selected_model = self.settings.ollama_model
-            project.state = "planning"
-            self.store.save(project)
-            plan = ProductionPlanner(client, selected_model).create_plan(project.spec)
-            project.plan = plan
+            if project.plan is None:
+                client = OllamaClient(self.settings.ollama_url)
+                project.state = "planning"
+                self.store.save(project)
+                plan = ProductionPlanner(
+                    client,
+                    self.settings.ollama_model,
+                ).create_plan(project.spec)
+                project.plan = plan
             project.state = "planned"
             project.error = ""
             self.store.save(project)
-            providers = discover_video_providers()
-            provider = providers[-1].provider
+            providers = discover_video_providers(
+                provider_type=self.settings.provider_type,
+                provider_url=self.settings.provider_url,
+                workflow_path=self.settings.comfy_workflow_path,
+            )
+            target_name = {
+                "local": "Local cinematic renderer",
+                "comfyui": "ComfyUI (Local)",
+                "remote": "OpenAI-compatible video provider",
+            }.get(self.settings.provider_type, "Local cinematic renderer")
+            provider_info = next(
+                (item for item in providers if item.name == target_name),
+                None,
+            )
+            if provider_info is None:
+                raise VideoProviderError(
+                    f"Selected production provider '{target_name}' is not available."
+                )
+            provider = provider_info.provider
             project.state = "generating"
             project.error = ""
             self.store.save(project)
@@ -893,7 +918,7 @@ class StudiosApp:
                 width=int(project.spec.resolution.split("x")[0]),
                 height=int(project.spec.resolution.split("x")[1]),
                 frame_rate=project.spec.frame_rate,
-                output_format=self.export_format_box.get().lower() if hasattr(self, "export_format_box") else "mp4",
+                output_format=str(project.checkpoint.get("export_format", "mp4")),
             )
             self.events.put(("planned", project.project_id, f"Completed export: {output}"))
         except (OllamaError, PlanningError, ProductionError, VideoProviderError, OSError, ValueError) as error:
@@ -1124,9 +1149,30 @@ class StudiosApp:
         self.ollama_model_entry = self._entry(
             self.content, "Installed Ollama model name", self.settings.ollama_model
         )
-        self.provider_url_entry = self._entry(
-            self.content, "ComfyUI provider URL (optional)", self.settings.provider_url
+        self._label(self.content, "Video provider")
+        self.provider_type_box = ttk.Combobox(
+            self.content,
+            values=("local", "comfyui", "remote"),
+            state="readonly",
         )
+        self.provider_type_box.set(self.settings.provider_type)
+        self.provider_type_box.pack(fill="x", padx=36, pady=(6, 12), ipady=5)
+        self.provider_url_entry = self._entry(
+            self.content, "Provider URL (ComfyUI or OpenAI-compatible API)", self.settings.provider_url
+        )
+        self.workflow_path_entry = self._entry(
+            self.content, "ComfyUI API workflow JSON", self.settings.comfy_workflow_path
+        )
+        tk.Button(
+            self.content,
+            text="CHOOSE WORKFLOW JSON",
+            command=self._choose_workflow,
+            bg=COLORS["surface_raised"],
+            fg=COLORS["text"],
+            relief="flat",
+            padx=12,
+            pady=7,
+        ).pack(anchor="w", padx=36, pady=(0, 10))
         self.provider_key_entry = self._entry(
             self.content,
             "Remote provider API key (stored locally)",
@@ -1155,12 +1201,23 @@ class StudiosApp:
         )
         self.settings_status.pack(anchor="w", padx=38, pady=10)
 
+    def _choose_workflow(self) -> None:
+        filename = filedialog.askopenfilename(
+            title="Select ComfyUI API workflow",
+            filetypes=(("JSON workflow", "*.json"), ("All files", "*")),
+        )
+        if filename:
+            self.workflow_path_entry.delete(0, "end")
+            self.workflow_path_entry.insert(0, filename)
+
     def _save_settings(self) -> None:
         settings = AppSettings(
             ollama_url=self.ollama_url_entry.get().strip().rstrip("/"),
             ollama_model=self.ollama_model_entry.get().strip(),
             onboarding_complete=self.settings.onboarding_complete,
             provider_url=self.provider_url_entry.get().strip(),
+            provider_type=self.provider_type_box.get(),
+            comfy_workflow_path=self.workflow_path_entry.get().strip(),
             telemetry_enabled=False,
         )
         if not settings.ollama_url.startswith(("http://", "https://")):
@@ -1175,7 +1232,7 @@ class StudiosApp:
                 key = provider_key.get().strip()
                 if key:
                     self.secret_store.set("remote_video_provider", key)
-        except OSError as error:
+        except (OSError, ValueError) as error:
             messagebox.showerror("Settings not saved", str(error), parent=self.root)
             return
         self.settings = settings
