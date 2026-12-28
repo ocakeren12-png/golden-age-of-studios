@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from .media import probe_media
+from .media import MediaError, find_executable, probe_media
 
 
 @dataclass(frozen=True)
@@ -34,7 +33,10 @@ def analyze_media(path: Path, requested_duration: float, width: int, height: int
     if abs(info.frame_rate - frame_rate) > 0.10:
         issues.append(f"Frame-rate mismatch: {info.frame_rate:.3f} fps")
 
-    ffmpeg = shutil.which("ffmpeg")
+    try:
+        ffmpeg = find_executable("ffmpeg")
+    except MediaError:
+        ffmpeg = None
     if ffmpeg:
         try:
             result = subprocess.run(

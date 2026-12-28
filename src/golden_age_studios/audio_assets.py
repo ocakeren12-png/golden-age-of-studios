@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+from .media import find_executable
 
 
 @dataclass(frozen=True)
@@ -46,9 +47,7 @@ def select_track(scene_description: str, location: str = "") -> LicensedTrack:
 
 
 def generate_cc0_track(track: LicensedTrack, duration: float, output_path: Path) -> Path:
-    ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
-        raise RuntimeError("FFmpeg is not available for music synthesis.")
+    ffmpeg = find_executable("ffmpeg")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     sine_inputs = []
     for frequency in track.frequencies:

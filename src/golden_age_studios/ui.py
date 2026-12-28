@@ -5,6 +5,7 @@ import queue
 import shutil
 import threading
 import tkinter as tk
+import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from tkinter import simpledialog
@@ -509,8 +510,46 @@ class StudiosApp:
             self.content,
             "Asset library",
             f"{count} validated generated scene asset(s) are stored across {len(projects)} project(s). "
-            "Only media produced or saved for a project is listed here.",
+            "Open a scene file to preview it in your system media player.",
         ).pack(fill="x", padx=36, pady=8)
+        for project in projects:
+            for scene_id, clip_text in project.generated_clips.items():
+                clip = Path(clip_text)
+                if not clip.is_file():
+                    self._card(
+                        self.content,
+                        f"{project.title} · {scene_id}",
+                        f"Saved asset is missing: {clip}",
+                    ).pack(fill="x", padx=36, pady=5)
+                    continue
+                size_mb = clip.stat().st_size / (1024 * 1024)
+                card = self._card(
+                    self.content,
+                    f"{project.title} · {scene_id}",
+                    f"{clip.name} · {size_mb:.1f} MB",
+                )
+                card.pack(fill="x", padx=36, pady=5)
+                tk.Button(
+                    card,
+                    text="OPEN SCENE",
+                    command=lambda asset=clip: self._open_media_asset(asset),
+                    bg=COLORS["surface_raised"],
+                    fg=COLORS["text"],
+                    relief="flat",
+                    padx=10,
+                    pady=6,
+                ).pack(anchor="e", pady=(8, 0))
+
+    def _open_media_asset(self, path: Path) -> None:
+        if not path.is_file():
+            messagebox.showerror("Asset unavailable", f"Media file not found: {path}", parent=self.root)
+            return
+        if not webbrowser.open(path.resolve().as_uri()):
+            messagebox.showerror(
+                "Could not open asset",
+                "No system application could open this media file.",
+                parent=self.root,
+            )
 
     def show_music_library(self) -> None:
         self._clear()
@@ -534,12 +573,36 @@ class StudiosApp:
             )
             return
         for project in projects:
-            self._card(
+            card = self._card(
                 self.content,
                 project.title,
                 f"{project.state.upper()} • {len(project.generated_clips)} completed scene(s)"
                 + (f" • {project.error}" if project.error else ""),
-            ).pack(fill="x", padx=36, pady=5)
+            )
+            card.pack(fill="x", padx=36, pady=5)
+            controls = tk.Frame(card, bg=COLORS["surface"])
+            controls.pack(anchor="e", pady=(8, 0))
+            tk.Button(
+                controls,
+                text="Open details",
+                command=lambda selected=project: self.show_project_progress(selected),
+                bg=COLORS["surface_raised"],
+                fg=COLORS["text"],
+                relief="flat",
+                padx=10,
+                pady=5,
+            ).pack(side="left", padx=3)
+            if project.state in ("draft", "planning", "failed"):
+                tk.Button(
+                    controls,
+                    text="Resume",
+                    command=lambda selected=project: self._retry_project(selected),
+                    bg=COLORS["surface_raised"],
+                    fg=COLORS["gold"],
+                    relief="flat",
+                    padx=10,
+                    pady=5,
+                ).pack(side="left", padx=3)
 
     def show_dashboard(self) -> None:
         self._clear()
@@ -825,24 +888,71 @@ class StudiosApp:
             pady=8,
         )
         card.pack(fill="x", pady=4)
-        tk.Label(
+        heading = tk.Label(
             card,
             text=f"Episode {number}",
             bg=COLORS["surface"],
             fg=COLORS["gold"],
             font=("Arial", 9, "bold"),
-        ).pack(anchor="w")
+        )
+        heading.pack(anchor="w")
+        title_label = tk.Label(
+            card,
+            text="Episode title",
+            bg=COLORS["surface"],
+            fg=COLORS["muted"],
+            font=("Arial", 8),
+        )
+        title_label.pack(anchor="w")
         title = tk.Entry(
             card, bg=COLORS["surface_raised"], fg=COLORS["text"],
             insertbackground=COLORS["text"], relief="flat",
         )
         title.pack(fill="x", pady=(5, 4), ipady=5)
+        tk.Label(
+            card,
+            text="Optional description",
+            bg=COLORS["surface"],
+            fg=COLORS["muted"],
+            font=("Arial", 8),
+        ).pack(anchor="w")
+        description = tk.Entry(
+            card, bg=COLORS["surface_raised"], fg=COLORS["text"],
+            insertbackground=COLORS["text"], relief="flat",
+        )
+        description.pack(fill="x", pady=(0, 4), ipady=5)
+        tk.Label(
+            card,
+            text="Character names (comma-separated; leave blank to allow all)",
+            bg=COLORS["surface"],
+            fg=COLORS["muted"],
+            font=("Arial", 8),
+        ).pack(anchor="w")
+        characters = tk.Entry(
+            card, bg=COLORS["surface_raised"], fg=COLORS["text"],
+            insertbackground=COLORS["text"], relief="flat",
+        )
+        characters.pack(fill="x", pady=(0, 4), ipady=5)
+        tk.Label(
+            card,
+            text="Runtime in minutes or HH:MM:SS",
+            bg=COLORS["surface"],
+            fg=COLORS["muted"],
+            font=("Arial", 8),
+        ).pack(anchor="w")
         runtime = tk.Entry(
             card, bg=COLORS["surface_raised"], fg=COLORS["text"],
             insertbackground=COLORS["text"], relief="flat",
         )
         runtime.insert(0, "45")
         runtime.pack(fill="x", pady=(0, 4), ipady=5)
+        tk.Label(
+            card,
+            text="Full screenplay",
+            bg=COLORS["surface"],
+            fg=COLORS["muted"],
+            font=("Arial", 8),
+        ).pack(anchor="w")
         screenplay = tk.Text(
             card, height=5, bg=COLORS["surface_raised"], fg=COLORS["text"],
             insertbackground=COLORS["text"], relief="flat", wrap="word",
@@ -883,7 +993,10 @@ class StudiosApp:
         ).pack(side="left", padx=2)
         self.episode_cards.append({
             "frame": card,
+            "heading": heading,
             "title": title,
+            "description": description,
+            "characters": characters,
             "runtime": runtime,
             "screenplay": screenplay,
         })
@@ -897,7 +1010,12 @@ class StudiosApp:
             if card["frame"] is frame:
                 card["frame"].destroy()
                 self.episode_cards.pop(index)
+                self._renumber_episode_cards()
                 return
+
+    def _renumber_episode_cards(self) -> None:
+        for index, card in enumerate(self.episode_cards, start=1):
+            card["heading"].configure(text=f"Episode {index}")
 
     def _move_episode_card(self, frame: tk.Frame, offset: int) -> None:
         for index, card in enumerate(self.episode_cards):
@@ -909,6 +1027,7 @@ class StudiosApp:
                     self.episode_cards[target],
                     self.episode_cards[index],
                 )
+                self._renumber_episode_cards()
                 for ordered in self.episode_cards:
                     ordered["frame"].pack_forget()
                 for ordered in self.episode_cards:
@@ -920,17 +1039,25 @@ class StudiosApp:
     def _start_production(self) -> None:
         try:
             prompt = self.prompt_text.get("1.0", "end").strip()
-            episodes: list[dict[str, str | int]] = []
+            episodes: list[dict[str, object]] = []
             if self.type_box.get() == "Television series":
                 episodes = []
                 for card in self.episode_cards:
                     title = card["title"].get().strip()
+                    description = card["description"].get().strip()
+                    character_text = card["characters"].get().strip()
                     screenplay = card["screenplay"].get("1.0", "end").strip()
                     runtime_text = card["runtime"].get().strip()
                     if not title and not screenplay:
                         continue
                     episodes.append({
                         "title": title or f"Episode {len(episodes) + 1}",
+                        "description": description,
+                        "characters": [
+                            name.strip()
+                            for name in character_text.split(",")
+                            if name.strip()
+                        ],
                         "runtime_seconds": parse_duration(runtime_text),
                         "screenplay": screenplay,
                         "status": "draft",
@@ -1042,9 +1169,53 @@ class StudiosApp:
         )
         self.progress_details.pack(fill="both", expand=True, padx=36, pady=(0, 18))
         self._render_project(project)
+        if project.plan:
+            self._action_button(
+                self.content,
+                "REGENERATE ONE SCENE",
+                lambda selected=project: self._choose_scene_to_regenerate(selected),
+            ).pack(anchor="w", padx=36, pady=(0, 10))
         self._action_button(
             self.content, "OPEN PROJECT LIBRARY", self.show_projects
         ).pack(anchor="w", padx=36, pady=(0, 20))
+
+    def _choose_scene_to_regenerate(self, project: Project) -> None:
+        if not project.plan:
+            messagebox.showerror(
+                "Scene unavailable",
+                "This project does not have a production plan yet.",
+                parent=self.root,
+            )
+            return
+        scene_ids = [scene.scene_id for scene in project.plan.scenes]
+        scene_id = simpledialog.askstring(
+            "Regenerate scene",
+            "Enter the scene ID to regenerate:\n" + "\n".join(scene_ids),
+            parent=self.root,
+        )
+        if not scene_id:
+            return
+        if scene_id not in scene_ids:
+            messagebox.showerror(
+                "Unknown scene",
+                f"{scene_id} is not part of this production plan.",
+                parent=self.root,
+            )
+            return
+        if not messagebox.askyesno(
+            "Regenerate scene",
+            f"Regenerate {scene_id}? Other completed scenes will be preserved.",
+            parent=self.root,
+        ):
+            return
+        project.generated_clips.pop(scene_id, None)
+        project.scene_status[scene_id] = "pending"
+        project.state = "draft"
+        project.error = ""
+        self.store.save(project)
+        self.current_project = project
+        self.show_project_progress(project)
+        threading.Thread(target=self._plan_project, args=(project,), daemon=True).start()
 
     def _render_project(self, project: Project) -> None:
         if not hasattr(self, "progress_details") or not self.progress_details.winfo_exists():

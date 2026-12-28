@@ -249,6 +249,51 @@ class OllamaPlannerTests(unittest.TestCase):
         self.assertTrue(all(scene.scene_id.startswith(("episode-001-", "episode-002-")) for scene in plan.scenes))
         self.assertEqual([scene.duration_seconds for scene in plan.scenes], [600, 1200])
 
+    def test_episode_character_associations_constrain_planning_profiles(self):
+        class RecordingClient:
+            prompt = ""
+
+            def chat_json(self, _model, prompt):
+                self.prompt = prompt
+                return {
+                    "summary": "Pilot",
+                    "scenes": [
+                        {
+                            "scene_id": "pilot-scene",
+                            "description": "Mara follows the signal.",
+                            "duration_seconds": 60,
+                            "characters": ["Mara"],
+                            "location": "Workshop",
+                            "dialogue": [],
+                            "continuity_notes": "Keep Mara's scarf consistent.",
+                        }
+                    ],
+                }
+
+        client = RecordingClient()
+        spec = ProductionSpec(
+            prompt="A complete series.",
+            duration_seconds=60,
+            production_type="Television series",
+            episodes=[
+                {
+                    "title": "Pilot",
+                    "runtime_seconds": 60,
+                    "screenplay": "Mara follows the signal.",
+                    "characters": ["Mara"],
+                }
+            ],
+            characters=[
+                {"name": "Mara", "description": "Wears a red scarf."},
+                {"name": "Lee", "description": "Carries a black umbrella."},
+            ],
+        )
+        ProductionPlanner(client, "test-model").create_plan(spec)
+
+        self.assertIn("Wears a red scarf.", client.prompt)
+        self.assertNotIn("black umbrella", client.prompt)
+        self.assertIn("Episode character associations: ['Mara']", client.prompt)
+
     def test_10_hour_request_is_split_into_persistent_30_minute_chunks(self):
         OllamaHandler.response_payload = {
             "summary": "A chunk of the complete production.",

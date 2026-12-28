@@ -9,6 +9,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from .media import MediaError, find_executable
+
 
 class AudioError(RuntimeError):
     pass
@@ -106,7 +108,10 @@ def _synthesize_native_dialogue(
             raise AudioError("Windows speech synthesis failed.") from error
     elif system == "Darwin":
         say = shutil.which("say")
-        ffmpeg = shutil.which("ffmpeg")
+        try:
+            ffmpeg = find_executable("ffmpeg")
+        except MediaError:
+            ffmpeg = None
         if not say or not ffmpeg:
             raise AudioError("macOS speech synthesis or FFmpeg is unavailable.")
         with tempfile.NamedTemporaryFile(suffix=".aiff", delete=False) as temporary:

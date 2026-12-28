@@ -2,6 +2,7 @@ import io
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,6 +16,7 @@ from golden_age_studios.project_store import ProjectStore
 from golden_age_studios.character_store import CharacterStore
 from golden_age_studios.comfyui_provider import ComfyUIProvider
 from golden_age_studios.local_provider import LocalCinematicProvider
+from golden_age_studios.production import ProductionEngine
 from golden_age_studios.media import probe_media
 from golden_age_studios.secret_store import SecretStore
 from golden_age_studios.audio_assets import CURATED_TRACKS, generate_cc0_track, select_track
@@ -329,7 +331,14 @@ class LocalProviderTests(unittest.TestCase):
         self.assertIn(track.category, ("suspense", "horror", "science-fiction"))
         self.assertEqual(track.license, "CC0-1.0")
         with tempfile.TemporaryDirectory() as directory:
-            output = generate_cc0_track(track, 2.0, Path(directory) / "track.m4a")
+            root = Path(directory)
+            bundled = root / "bundled"
+            bundled.mkdir()
+            (bundled / "ffmpeg").symlink_to(shutil.which("ffmpeg"))
+            with patch("golden_age_studios.media.shutil.which", return_value=None), patch.object(
+                sys, "_MEIPASS", str(bundled), create=True
+            ):
+                output = generate_cc0_track(track, 2.0, root / "track.m4a")
             self.assertTrue(output.is_file())
             self.assertGreater(output.stat().st_size, 44)
     def test_local_provider_generates_verified_audio_video_scene(self):
@@ -359,6 +368,46 @@ class LocalProviderTests(unittest.TestCase):
             info = probe_media(output)
             self.assertTrue(info.has_video)
             self.assertAlmostEqual(info.duration, 5.0, delta=0.15)
+
+
+class ProductionRecoveryTests(unittest.TestCase):
+    def test_resume_reuses_completed_scenes_and_generates_only_pending_scene(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ProjectStore(Path(directory))
+            spec = ProductionSpec(
+                prompt="A complete local recovery test.",
+                duration_seconds=4,
+            )
+            project = Project.create("Resume test", spec)
+            first = Scene("scene-1", "The first part of the story.", 2)
+            second = Scene("scene-2", "The second part of the story.", 2)
+            project.plan = ProductionPlan([first, second], duration_seconds=4)
+            scene_dir = store.root / "_media" / project.project_id / "scenes"
+            first_clip = LocalCinematicProvider().generate_scene(project, first, scene_dir)
+            project.generated_clips[first.scene_id] = str(first_clip)
+            project.scene_status[first.scene_id] = "completed"
+            project.scene_status[second.scene_id] = "failed"
+            project.state = "failed"
+            store.create(project)
+
+            class TrackingProvider:
+                def __init__(self):
+                    self.generated = []
+
+                def generate_scene(self, project, scene, output_dir):
+                    self.generated.append(scene.scene_id)
+                    return LocalCinematicProvider().generate_scene(
+                        project, scene, output_dir
+                    )
+
+            provider = TrackingProvider()
+            output = ProductionEngine(store).generate_and_export(project, provider)
+            resumed = store.load(project.project_id)
+
+            self.assertTrue(output.is_file())
+            self.assertEqual(provider.generated, ["scene-2"])
+            self.assertEqual(resumed.state, "completed")
+            self.assertEqual(set(resumed.generated_clips), {"scene-1", "scene-2"})
 
 
 if __name__ == "__main__":

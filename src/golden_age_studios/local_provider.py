@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -9,7 +8,7 @@ from .audio import AudioError, synthesize_dialogue
 from .models import Project, Scene
 from .video_providers import VideoProviderError
 from .audio_assets import generate_cc0_track, select_track
-from .media import probe_media
+from .media import MediaError, find_executable, probe_media
 
 
 class LocalCinematicProvider:
@@ -18,9 +17,12 @@ class LocalCinematicProvider:
     name = "Local cinematic renderer"
 
     def generate_scene(self, project: Project, scene: Scene, output_dir: Path) -> Path:
-        ffmpeg = shutil.which("ffmpeg")
-        if not ffmpeg:
-            raise VideoProviderError("FFmpeg is not available for local scene rendering.")
+        try:
+            ffmpeg = find_executable("ffmpeg")
+        except MediaError as error:
+            raise VideoProviderError(
+                "FFmpeg is not available for local scene rendering."
+            ) from error
 
         output_dir.mkdir(parents=True, exist_ok=True)
         output_path = output_dir / f"{scene.scene_id}.mp4"

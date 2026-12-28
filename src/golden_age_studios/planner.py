@@ -56,10 +56,31 @@ class ProductionPlanner:
                 raise PlanningError(f"Episode {episode_index} runtime must be positive.")
 
             title = str(episode.get("title", "")).strip() or f"Episode {episode_index}"
+            raw_associations = episode.get("characters", [])
+            if not isinstance(raw_associations, list):
+                raise PlanningError(
+                    f"Episode {episode_index} character associations must be a list."
+                )
+            associated_characters = [
+                str(name).strip()
+                for name in raw_associations
+                if str(name).strip()
+            ]
+            selected_names = {name.casefold() for name in associated_characters}
+            character_profiles = (
+                [
+                    character
+                    for character in spec.characters
+                    if str(character.get("name", "")).casefold() in selected_names
+                ]
+                if selected_names
+                else spec.characters
+            )
             episode_prompt = (
                 f"Series: {spec.title or spec.prompt}\n"
                 f"Episode {episode_index}: {title}\n"
                 f"Episode description: {episode.get('description', '')}\n"
+                f"Episode character associations: {associated_characters or '[all series characters]'}\n"
                 f"Maintain the series continuity from preceding episodes. "
                 f"Use only this episode's supplied screenplay."
             )
@@ -71,7 +92,7 @@ class ProductionPlanner:
                 reference_images=spec.reference_images,
                 title=title,
                 fan_film=spec.fan_film,
-                characters=spec.characters,
+                characters=character_profiles,
                 quality=spec.quality,
                 resolution=spec.resolution,
                 frame_rate=spec.frame_rate,
