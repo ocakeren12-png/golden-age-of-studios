@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import platform
@@ -43,32 +44,70 @@ CURATED_MODELS = (
 
 
 def detect_hardware() -> HardwareProfile:
-    memory = 0
-    if platform.system() == "Linux":
-        try:
-            for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
-                if line.startswith("MemTotal"):
-                    memory = int(line.split()[1]) * 1024
-                    break
-        except OSError:
-            pass
+    system = platform.system()
+    machine = platform.machine()
+    memory = _detect_memory_bytes(system)
     if not memory:
         try:
             import psutil
             memory = psutil.virtual_memory().total
-        except (ImportError, AttributeError):
-            memory = 8 * 1024 ** 3
-    accelerated = any(
-        shutil.which(command)
-        for command in ("nvidia-smi", "rocm-smi", "metal")
+        except (ImportError, AttributeError, OSError):
+            memory = 0
+    has_command_accelerator = any(
+        shutil.which(command) for command in ("nvidia-smi", "rocm-smi")
     )
+    apple_silicon = system == "Darwin" and machine.lower() in ("arm64", "aarch64")
     return HardwareProfile(
-        platform.system(),
-        platform.machine(),
+        system,
+        machine,
         os.cpu_count() or 1,
         memory,
-        accelerated,
+        has_command_accelerator or apple_silicon,
     )
+
+
+def _detect_memory_bytes(system: str) -> int:
+    if system == "Linux":
+        try:
+            for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+                if line.startswith("MemTotal"):
+                    return int(line.split()[1]) * 1024
+        except (OSError, ValueError, IndexError):
+            return 0
+    elif system == "Darwin":
+        try:
+            result = subprocess.run(
+                ["sysctl", "-n", "hw.memsize"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            return int(result.stdout.strip())
+        except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError):
+            return 0
+    elif system == "Windows":
+        class MemoryStatus(ctypes.Structure):
+            _fields_ = [
+                ("length", ctypes.c_ulong),
+                ("memory_load", ctypes.c_ulong),
+                ("total_physical", ctypes.c_ulonglong),
+                ("available_physical", ctypes.c_ulonglong),
+                ("total_page_file", ctypes.c_ulonglong),
+                ("available_page_file", ctypes.c_ulonglong),
+                ("total_virtual", ctypes.c_ulonglong),
+                ("available_virtual", ctypes.c_ulonglong),
+                ("available_extended_virtual", ctypes.c_ulonglong),
+            ]
+
+        try:
+            status = MemoryStatus()
+            status.length = ctypes.sizeof(status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return int(status.total_physical)
+        except AttributeError:
+            return 0
+    return 0
 
 
 class OllamaClient:

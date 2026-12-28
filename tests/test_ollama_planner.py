@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from golden_age_studios.models import ProductionSpec
-from golden_age_studios.ollama import OllamaClient, OllamaError
+from golden_age_studios.ollama import OllamaClient, OllamaError, detect_hardware
 from golden_age_studios.ollama_manager import _download_archive
 from golden_age_studios.planner import PlanningError, ProductionPlanner
 
@@ -80,6 +80,21 @@ class OllamaPlannerTests(unittest.TestCase):
                 },
             ],
         }
+
+    def test_hardware_detection_uses_platform_memory_and_apple_gpu(self):
+        with patch("golden_age_studios.ollama.platform.system", return_value="Darwin"), patch(
+            "golden_age_studios.ollama.platform.machine", return_value="arm64"
+        ), patch(
+            "golden_age_studios.ollama._detect_memory_bytes",
+            return_value=16 * 1024**3,
+        ), patch("golden_age_studios.ollama.shutil.which", return_value=None), patch(
+            "golden_age_studios.ollama.os.cpu_count", return_value=8
+        ):
+            profile = detect_hardware()
+
+        self.assertEqual(profile.memory_bytes, 16 * 1024**3)
+        self.assertTrue(profile.accelerated)
+        self.assertEqual(profile.cpu_count, 8)
 
     def test_uses_ollama_tags_and_chat_apis_and_validates_runtime(self):
         client = OllamaClient(self.base_url)
