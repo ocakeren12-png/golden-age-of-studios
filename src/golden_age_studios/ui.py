@@ -21,6 +21,7 @@ from .planner import PlanningError, ProductionPlanner
 from .project_store import ProjectStore
 from .production import ProductionEngine, ProductionError
 from .settings import AppSettings, SettingsStore
+from .paths import user_data_directory
 from .video_providers import VideoProviderError, discover_video_providers
 
 
@@ -1388,7 +1389,7 @@ class StudiosApp:
     def _delete_project(self, project: Project) -> None:
         if not messagebox.askyesno(
             "Delete project",
-            f"Delete '{project.title}' and its project record?",
+            f"Delete '{project.title}', its project record, and its generated media?",
             parent=self.root,
         ):
             return
@@ -1461,6 +1462,42 @@ class StudiosApp:
             font=("Arial", 10),
         )
         self.settings_status.pack(anchor="w", padx=38, pady=10)
+        data_directory = user_data_directory()
+        volume_path = data_directory
+        while not volume_path.exists() and volume_path != volume_path.parent:
+            volume_path = volume_path.parent
+        free_gb = shutil.disk_usage(volume_path).free / 1024**3
+        storage_card = self._card(
+            self.content,
+            "Local storage",
+            f"Projects, characters, and production assets are stored in:\n"
+            f"{data_directory}\nFree space on this volume: {free_gb:.1f} GB",
+        )
+        storage_card.pack(fill="x", padx=36, pady=(8, 4))
+        tk.Button(
+            storage_card,
+            text="OPEN DATA FOLDER",
+            command=self._open_storage_folder,
+            bg=COLORS["surface_raised"],
+            fg=COLORS["text"],
+            relief="flat",
+            padx=10,
+            pady=6,
+        ).pack(anchor="e", pady=(8, 0))
+
+    def _open_storage_folder(self) -> None:
+        directory = user_data_directory()
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            messagebox.showerror("Storage unavailable", str(error), parent=self.root)
+            return
+        if not webbrowser.open(directory.as_uri()):
+            messagebox.showerror(
+                "Could not open storage folder",
+                "No file manager could open the application data directory.",
+                parent=self.root,
+            )
 
     def _choose_workflow(self) -> None:
         filename = filedialog.askopenfilename(

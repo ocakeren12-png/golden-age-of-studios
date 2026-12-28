@@ -6,12 +6,12 @@ import tempfile
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from .paths import user_data_directory
+
 
 class CharacterStore:
     def __init__(self, root: Path | None = None) -> None:
-        self.root = root or (
-            Path.home() / ".local" / "share" / "golden-age-of-studios" / "characters"
-        )
+        self.root = root or user_data_directory() / "characters"
 
     def create(self, name: str, description: str, reference_images: list[str]) -> dict:
         name = name.strip()

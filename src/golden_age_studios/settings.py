@@ -6,6 +6,8 @@ import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from .paths import user_config_directory
+
 
 @dataclass
 class AppSettings:
@@ -20,9 +22,7 @@ class AppSettings:
 
 class SettingsStore:
     def __init__(self, path: Path | None = None) -> None:
-        self.path = path or (
-            Path.home() / ".config" / "golden-age-of-studios" / "settings.json"
-        )
+        self.path = path or user_config_directory() / "settings.json"
 
     def load(self) -> AppSettings:
         if not self.path.exists():

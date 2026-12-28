@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,7 @@ from golden_age_studios.audio_assets import CURATED_TRACKS, generate_cc0_track, 
 from golden_age_studios.quality_control import analyze_media
 from golden_age_studios.settings import AppSettings, SettingsStore
 from golden_age_studios.video_providers import discover_video_providers
+from golden_age_studios.paths import user_config_directory, user_data_directory
 
 
 class ComfyUIProviderTests(unittest.TestCase):
@@ -128,6 +130,51 @@ class DurationTests(unittest.TestCase):
 
 
 class ProjectTests(unittest.TestCase):
+    def test_application_storage_paths_follow_platform_conventions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("golden_age_studios.paths.platform.system", return_value="Windows"), patch.dict(
+                os.environ,
+                {"LOCALAPPDATA": str(root / "local"), "APPDATA": str(root / "roaming")},
+                clear=True,
+            ):
+                self.assertEqual(user_data_directory(), root / "local" / "golden-age-of-studios")
+                self.assertEqual(user_config_directory(), root / "roaming" / "golden-age-of-studios")
+            with patch("golden_age_studios.paths.platform.system", return_value="Linux"), patch.dict(
+                os.environ,
+                {"XDG_DATA_HOME": str(root / "xdg-data"), "XDG_CONFIG_HOME": str(root / "xdg-config")},
+                clear=True,
+            ):
+                self.assertEqual(user_data_directory(), root / "xdg-data" / "golden-age-of-studios")
+                self.assertEqual(user_config_directory(), root / "xdg-config" / "golden-age-of-studios")
+            with patch("golden_age_studios.paths.platform.system", return_value="Darwin"), patch.object(
+                Path, "home", return_value=root / "home"
+            ):
+                mac_root = root / "home" / "Library" / "Application Support"
+                self.assertEqual(user_data_directory(), mac_root / "golden-age-of-studios")
+                self.assertEqual(user_config_directory(), mac_root / "golden-age-of-studios")
+
+    def test_deleting_project_removes_only_its_generated_media(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ProjectStore(Path(directory))
+            first = Project.create("First", ProductionSpec("A story.", 60))
+            second = Project.create("Second", ProductionSpec("Another story.", 60))
+            store.create(first)
+            store.create(second)
+            first_media = store.root / "_media" / first.project_id
+            second_media = store.root / "_media" / second.project_id
+            first_media.mkdir(parents=True)
+            second_media.mkdir(parents=True)
+            (first_media / "scene.mp4").write_bytes(b"first")
+            (second_media / "scene.mp4").write_bytes(b"second")
+
+            store.delete(first.project_id)
+
+            self.assertFalse(store._path_for(first.project_id).exists())
+            self.assertFalse(first_media.exists())
+            self.assertTrue(store._path_for(second.project_id).exists())
+            self.assertTrue((second_media / "scene.mp4").is_file())
+
     def test_provider_settings_round_trip_and_discovery_selection(self):
         with tempfile.TemporaryDirectory() as directory:
             store = SettingsStore(Path(directory) / "settings.json")

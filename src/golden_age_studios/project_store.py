@@ -2,15 +2,18 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 from pathlib import Path
+from uuid import UUID
 
 from .models import Project
+from .paths import user_data_directory
 
 
 class ProjectStore:
     def __init__(self, root: Path | None = None) -> None:
-        self.root = root or Path.home() / ".local" / "share" / "golden-age-of-studios" / "projects"
+        self.root = root or user_data_directory() / "projects"
 
     def create(self, project: Project) -> Project:
         path = self._path_for(project.project_id)
@@ -60,12 +63,19 @@ class ProjectStore:
 
     def delete(self, project_id: str) -> None:
         path = self._path_for(project_id)
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            return
+        path.unlink(missing_ok=True)
+        media_root = (self.root / "_media").resolve()
+        media_path = (media_root / project_id).resolve()
+        if media_path.parent != media_root:
+            raise ValueError("Invalid project media path.")
+        if media_path.exists():
+            shutil.rmtree(media_path)
 
     def _path_for(self, project_id: str) -> Path:
-        if not project_id or any(character not in "0123456789abcdef-" for character in project_id.lower()):
+        try:
+            parsed_id = UUID(project_id)
+        except (TypeError, ValueError, AttributeError) as error:
+            raise ValueError("Invalid project ID.") from error
+        if str(parsed_id) != project_id.lower():
             raise ValueError("Invalid project ID.")
         return self.root / f"{project_id}.json"

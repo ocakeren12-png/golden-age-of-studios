@@ -4,12 +4,12 @@ import json
 import os
 from pathlib import Path
 
+from .paths import user_config_directory
+
 
 class SecretStore:
     def __init__(self, path: Path | None = None) -> None:
-        self.path = path or (
-            Path.home() / ".config" / "golden-age-of-studios" / "secrets.json"
-        )
+        self.path = path or user_config_directory() / "secrets.json"
 
     def set(self, service: str, secret: str) -> None:
         service = service.strip()

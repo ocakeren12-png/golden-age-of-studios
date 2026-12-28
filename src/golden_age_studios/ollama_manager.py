@@ -10,6 +10,8 @@ import urllib.error
 import platform
 from typing import Callable
 
+from .paths import user_data_directory
+
 
 class OllamaProvisionError(RuntimeError):
     pass
@@ -62,13 +64,7 @@ def start_ollama(url: str = "http://127.0.0.1:11434", executable: str | None = N
 
 
 def support_directory() -> Path:
-    if platform.system() == "Windows":
-        root = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-    elif platform.system() == "Darwin":
-        root = Path.home() / "Library" / "Application Support"
-    else:
-        root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-    destination = root / "golden-age-of-studios" / "runtime" / "ollama"
+    destination = user_data_directory() / "runtime" / "ollama"
     destination.mkdir(parents=True, exist_ok=True)
     return destination
 
