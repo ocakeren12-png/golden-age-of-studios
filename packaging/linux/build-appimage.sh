@@ -10,7 +10,7 @@ cp "$ROOT/packaging/linux/golden-age-of-studios.desktop" "$APPDIR/golden-age-of-
 cp "$ROOT/packaging/linux/golden-age-of-studios.desktop" "$APPDIR/usr/share/applications/golden-age-of-studios.desktop"
 cp "$ROOT/assets/golden-age-of-studios-icon-256.png" "$APPDIR/golden-age-of-studios.png"
 cp "$ROOT/assets/golden-age-of-studios-icon-256.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/golden-age-of-studios.png"
-cp "$ROOT/packaging/linux/golden-age-of-studios.appdata.xml" "$APPDIR/usr/share/metainfo/golden-age-of-studios.appdata.xml"
+cp "$ROOT/packaging/linux/com.goldenageinteractive.goldenagestudios.appdata.xml" "$APPDIR/usr/share/metainfo/com.goldenageinteractive.goldenagestudios.appdata.xml"
 ARCH="$(uname -m)"
 curl -fL "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-${ARCH}.AppImage" -o "$ROOT/dist/appimagetool.AppImage"
 chmod +x "$ROOT/dist/appimagetool.AppImage"

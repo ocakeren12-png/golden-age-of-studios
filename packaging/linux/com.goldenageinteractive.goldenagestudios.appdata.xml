@@ -5,6 +5,10 @@
   <summary>AI-powered film and television production studio</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
+  <url type="homepage">https://github.com/ocakeren12-png/golden-age-of-studios</url>
+  <developer id="com.goldenageinteractive">
+    <name>Golden Age Interactive</name>
+  </developer>
   <description>
     <p>Golden Age of Studios provides local screenplay planning, persistent production queues, character management, scene validation, and FFmpeg export.</p>
   </description>
@@ -13,4 +17,5 @@
     <category>AudioVideo</category>
     <category>Video</category>
   </categories>
+  <content_rating type="oars-1.1"/>
 </component>

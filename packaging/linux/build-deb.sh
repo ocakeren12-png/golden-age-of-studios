@@ -18,7 +18,7 @@ EOF
 chmod 0755 "$STAGE/usr/bin/golden-age-of-studios"
 cp "$ROOT/packaging/linux/golden-age-of-studios.desktop" "$STAGE/usr/share/applications/golden-age-of-studios.desktop"
 cp "$ROOT/assets/golden-age-of-studios-icon-256.png" "$STAGE/usr/share/icons/hicolor/256x256/apps/golden-age-of-studios.png"
-cp "$ROOT/packaging/linux/golden-age-of-studios.appdata.xml" "$STAGE/usr/share/metainfo/golden-age-of-studios.appdata.xml"
+cp "$ROOT/packaging/linux/com.goldenageinteractive.goldenagestudios.appdata.xml" "$STAGE/usr/share/metainfo/com.goldenageinteractive.goldenagestudios.appdata.xml"
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: golden-age-of-studios
 Version: ${VERSION}
