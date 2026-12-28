@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "golden-age-of-studios"
-version = "0.2.3"
+version = "0.2.4"
 description = "GOLDEN AGE OF STUDIOS planning and production desktop application"
 requires-python = ">=3.12"
 dependencies = []

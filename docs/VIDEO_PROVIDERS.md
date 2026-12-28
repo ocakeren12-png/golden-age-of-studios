@@ -6,6 +6,8 @@ The discovery group is `golden_age_studios.video_providers`. An entry point must
 
 Select `comfyui` in Settings, enter the ComfyUI URL, and choose a ComfyUI API-format workflow JSON. The workflow must produce a video or GIF output; image-only workflows are not treated as finished scenes. To have scene prompts inserted automatically, put `{{PROMPT}}` and optionally `{{NEGATIVE_PROMPT}}` in the workflow text-encode nodes. The user must install compatible checkpoints and video nodes in ComfyUI.
 
+Workflows may use `{{REFERENCE_IMAGE}}` for the first applicable character reference, or `{{REFERENCE_IMAGE_1}}`, `{{REFERENCE_IMAGE_2}}`, and so on for ordered references. The application uploads those images to the configured ComfyUI server only when the workflow contains one of these placeholders. Character descriptions are appended to the scene prompt.
+
 ## Remote OpenAI-compatible provider
 
 Select `remote`, set a provider base URL, and enter its API key. The adapter expects a `POST /v1/videos` request returning a job `id`, a `GET /v1/videos/{id}` status endpoint, and a completed `download_url` or `url`. Provider pricing, privacy, duration limits, permissions, and output format vary; verify the service contract before use. The key is stored locally with restrictive file permissions, not in project data.

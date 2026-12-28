@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -42,6 +43,8 @@ class Scene:
     def __post_init__(self) -> None:
         if not self.scene_id.strip() or not self.description.strip():
             raise ValueError("Every planned scene needs an ID and description.")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", self.scene_id):
+            raise ValueError("Scene IDs must be safe filename-compatible identifiers.")
         if isinstance(self.duration_seconds, bool) or self.duration_seconds <= 0:
             raise ValueError("Scene duration must be a positive number of seconds.")
 
@@ -55,6 +58,9 @@ class ProductionPlan:
     def __post_init__(self) -> None:
         if not self.scenes:
             raise ValueError("The production plan must contain at least one scene.")
+        scene_ids = [scene.scene_id for scene in self.scenes]
+        if len(set(scene_ids)) != len(scene_ids):
+            raise ValueError("Production plans cannot contain duplicate scene IDs.")
         planned_duration = sum(scene.duration_seconds for scene in self.scenes)
         if planned_duration != self.duration_seconds:
             raise ValueError(

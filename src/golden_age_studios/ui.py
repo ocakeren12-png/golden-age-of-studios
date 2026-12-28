@@ -15,7 +15,7 @@ from .ollama_manager import ensure_ollama, OllamaProvisionError, start_ollama
 from .secret_store import SecretStore
 from .duration import parse_duration
 from .models import Project, ProductionSpec
-from .ollama import OllamaClient, OllamaError
+from .ollama import CURATED_MODELS, OllamaClient, OllamaError, detect_hardware
 from .planner import PlanningError, ProductionPlanner
 from .project_store import ProjectStore
 from .production import ProductionEngine, ProductionError
@@ -225,6 +225,8 @@ class StudiosApp:
     def show_onboarding(self) -> None:
         self._clear()
         self._page_heading("Welcome to Golden Age of Studios", "Set up your local AI production planner.")
+        hardware = detect_hardware()
+        memory_gb = hardware.memory_bytes / 1024**3
         card = self._card(
             self.content,
             "Local AI agent",
@@ -234,18 +236,48 @@ class StudiosApp:
         card.pack(fill="x", padx=36, pady=(8, 14))
         tk.Label(
             self.content,
-            text="Recommended model",
+            text=(
+                f"Detected hardware: {hardware.system} {hardware.machine} · "
+                f"{hardware.cpu_count} CPU threads · {memory_gb:.1f} GB RAM · "
+                f"{'accelerator detected' if hardware.accelerated else 'CPU inference'}"
+            ),
+            bg=COLORS["background"],
+            fg=COLORS["muted"],
+            font=("Arial", 9),
+        ).pack(anchor="w", padx=38)
+        tk.Label(
+            self.content,
+            text="Choose a local planning model",
             bg=COLORS["background"],
             fg=COLORS["text"],
             font=("Arial", 9, "bold"),
-        ).pack(anchor="w", padx=38)
+        ).pack(anchor="w", padx=38, pady=(12, 0))
         self.onboarding_model = ttk.Combobox(
             self.content,
-            values=("llama3.2:3b", "qwen3:8b", "deepseek-r1:8b"),
+            values=tuple(model.name for model in CURATED_MODELS),
             state="readonly",
         )
-        self.onboarding_model.set(self.settings.ollama_model or "llama3.2:3b")
+        known_models = {model.name for model in CURATED_MODELS}
+        selected_model = (
+            self.settings.ollama_model
+            if self.settings.ollama_model in known_models
+            else "llama3.2:3b"
+        )
+        self.onboarding_model.set(selected_model)
         self.onboarding_model.pack(fill="x", padx=36, pady=(6, 12), ipady=5)
+        self.onboarding_model.bind(
+            "<<ComboboxSelected>>", self._update_model_requirements
+        )
+        self.onboarding_requirements = tk.Label(
+            self.content,
+            bg=COLORS["background"],
+            fg=COLORS["muted"],
+            font=("Arial", 9),
+            justify="left",
+            wraplength=800,
+        )
+        self.onboarding_requirements.pack(anchor="w", padx=38, pady=(0, 8))
+        self._update_model_requirements()
         actions = tk.Frame(self.content, bg=COLORS["background"])
         actions.pack(anchor="w", padx=36, pady=8)
         self._action_button(actions, "CHECK & CONTINUE", self._finish_onboarding).pack(side="left")
@@ -273,10 +305,43 @@ class StudiosApp:
         self.onboarding_status.configure(text="Checking Ollama and selected model…", fg=COLORS["gold"])
         threading.Thread(target=self._onboarding_worker, args=(model,), daemon=True).start()
 
+    def _update_model_requirements(self, _event=None) -> None:
+        selected = self.onboarding_model.get()
+        model = next((item for item in CURATED_MODELS if item.name == selected), None)
+        if not model:
+            return
+        available_gb = detect_hardware().memory_bytes / 1024**3
+        recommendation = (
+            "Meets the recommended memory."
+            if available_gb >= model.recommended_ram_gb
+            else (
+                "Below the recommended memory; performance may be slow."
+                if available_gb >= model.minimum_ram_gb
+                else "Below the minimum memory; this model may not run reliably."
+            )
+        )
+        self.onboarding_requirements.configure(
+            text=(
+                f"{model.description} · download about {model.download_gb:.1f} GB · "
+                f"minimum {model.minimum_ram_gb} GB RAM · "
+                f"recommended {model.recommended_ram_gb} GB RAM. {recommendation}"
+            )
+        )
+
     def _onboarding_worker(self, model: str) -> None:
         try:
+            self.events.put(("onboarding_progress", "", "Preparing the local Ollama runtime…"))
+
+            def report_runtime_progress(downloaded: int, total: int | None) -> None:
+                if total:
+                    percent = min(100, int(downloaded * 100 / total))
+                    detail = f"Downloading Ollama runtime: {percent}%"
+                else:
+                    detail = f"Downloading Ollama runtime: {downloaded // 1_000_000} MB"
+                self.events.put(("onboarding_progress", "", detail))
+
             try:
-                executable = ensure_ollama()
+                executable = ensure_ollama(on_progress=report_runtime_progress)
             except OllamaProvisionError as error:
                 raise OllamaError(str(error)) from error
             try:
@@ -286,7 +351,32 @@ class StudiosApp:
                     raise
             client = OllamaClient(self.settings.ollama_url)
             if not client.is_installed(model):
-                client.pull_model(model)
+                model_info = next(
+                    (item for item in CURATED_MODELS if item.name == model),
+                    None,
+                )
+                if model_info is None:
+                    raise OllamaError(f"Model {model} is not in the curated model list.")
+                required = int((model_info.download_gb + 0.75) * 1024**3)
+                available = shutil.disk_usage(Path.home()).free
+                if available < required:
+                    raise OllamaError(
+                        f"Not enough free disk space for {model}. "
+                        f"It needs about {model_info.download_gb:.1f} GB plus "
+                        "750 MB safety space."
+                    )
+                self.events.put(("onboarding_progress", "", f"Downloading {model}…"))
+
+                def report_progress(item: dict) -> None:
+                    status = str(item.get("status", "Downloading model"))
+                    completed = item.get("completed")
+                    total = item.get("total")
+                    if isinstance(completed, int) and isinstance(total, int) and total > 0:
+                        percent = min(100, int(completed * 100 / total))
+                        status = f"{status}: {percent}% ({completed // 1_000_000}/{total // 1_000_000} MB)"
+                    self.events.put(("onboarding_progress", "", status))
+
+                client.pull_model(model, on_progress=report_progress)
             self.settings.ollama_model = model
             self.settings.onboarding_complete = True
             self.settings_store.save(self.settings)
@@ -1271,10 +1361,14 @@ class StudiosApp:
                     text=detail,
                     fg=COLORS["gold"] if event == "ollama" else COLORS["red"],
                 )
-            elif event in ("onboarding", "onboarding_error") and hasattr(self, "onboarding_status"):
+            elif event in ("onboarding", "onboarding_error", "onboarding_progress") and hasattr(self, "onboarding_status"):
                 self.onboarding_status.configure(
                     text=detail,
-                    fg=COLORS["gold"] if event == "onboarding" else COLORS["red"],
+                    fg=(
+                        COLORS["red"]
+                        if event == "onboarding_error"
+                        else COLORS["gold"]
+                    ),
                 )
                 if event == "onboarding":
                     self.show_dashboard()

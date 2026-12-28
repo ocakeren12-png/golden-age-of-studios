@@ -6,6 +6,7 @@ import platform
 import shutil
 import subprocess
 import tempfile
+from typing import Callable
 from pathlib import Path
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
@@ -108,11 +109,16 @@ class OllamaClient:
             raise OllamaError("Ollama planning output must be a JSON object.")
         return result
 
-    def pull_model(self, model: str) -> None:
+    def pull_model(
+        self,
+        model: str,
+        on_progress: Callable[[dict], None] | None = None,
+    ) -> None:
         """Stream Ollama's native pull API and fail clearly on interruption."""
         payload = self._stream_request(
             "/api/pull",
             {"name": model, "stream": True},
+            on_progress=on_progress,
         )
         if not payload:
             raise OllamaError("Ollama returned no model download status.")
@@ -123,7 +129,12 @@ class OllamaClient:
     def is_installed(self, model: str) -> bool:
         return model in self.list_models()
 
-    def _stream_request(self, route: str, body: dict) -> list[dict]:
+    def _stream_request(
+        self,
+        route: str,
+        body: dict,
+        on_progress: Callable[[dict], None] | None = None,
+    ) -> list[dict]:
         data = json.dumps(body).encode("utf-8")
         request = Request(
             f"{self.base_url}{route}",
@@ -144,6 +155,8 @@ class OllamaClient:
                     if item.get("error"):
                         raise OllamaError(str(item["error"]))
                     responses.append(item)
+                    if on_progress:
+                        on_progress(item)
         except HTTPError as error:
             detail = error.read().decode("utf-8", errors="replace")
             raise OllamaError(f"Ollama returned HTTP {error.code}: {detail}") from error

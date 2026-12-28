@@ -1,12 +1,15 @@
+import io
 import json
 import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 from golden_age_studios.models import ProductionSpec
 from golden_age_studios.ollama import OllamaClient, OllamaError
+from golden_age_studios.ollama_manager import _download_archive
 from golden_age_studios.planner import PlanningError, ProductionPlanner
 
 
@@ -102,6 +105,80 @@ class OllamaPlannerTests(unittest.TestCase):
     def test_requires_an_installed_model_name(self):
         with self.assertRaisesRegex(OllamaError, "Choose an installed"):
             OllamaClient(self.base_url).chat_json("", "plan")
+
+    def test_model_pull_reports_streamed_download_progress(self):
+        response = io.BytesIO(
+            b'{"status":"pulling model","completed":50,"total":100}\n'
+            b'{"status":"success"}\n'
+        )
+        progress = []
+        with patch("golden_age_studios.ollama.urlopen", return_value=response):
+            OllamaClient(self.base_url).pull_model(
+                "local-model",
+                on_progress=progress.append,
+            )
+        self.assertEqual(progress[0]["completed"], 50)
+        self.assertEqual(progress[-1]["status"], "success")
+
+    def test_ollama_runtime_download_resumes_partial_archive(self):
+        class Response:
+            headers = {"Content-Range": "bytes 6-9/10"}
+
+            def __init__(self):
+                self.data = io.BytesIO(b"tail")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def getcode(self):
+                return 206
+
+            def read(self, size):
+                return self.data.read(size)
+
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "runtime.zip"
+            archive.with_suffix(".zip.part").write_bytes(b"prefix")
+            progress = []
+            with patch("golden_age_studios.ollama_manager.urllib.request.urlopen", return_value=Response()) as open_url:
+                _download_archive(
+                    "https://example.invalid/runtime.zip",
+                    archive,
+                    lambda downloaded, total: progress.append((downloaded, total)),
+                )
+            request = open_url.call_args.args[0]
+            self.assertEqual(request.get_header("Range"), "bytes=6-")
+            self.assertEqual(archive.read_bytes(), b"prefixtail")
+            self.assertEqual(progress[-1], (10, 10))
+
+    def test_ollama_runtime_download_restarts_if_server_ignores_range(self):
+        class Response:
+            headers = {"Content-Length": "4"}
+
+            def __init__(self):
+                self.data = io.BytesIO(b"full")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def getcode(self):
+                return 200
+
+            def read(self, size):
+                return self.data.read(size)
+
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "runtime.zip"
+            archive.with_suffix(".zip.part").write_bytes(b"partial")
+            with patch("golden_age_studios.ollama_manager.urllib.request.urlopen", return_value=Response()):
+                _download_archive("https://example.invalid/runtime.zip", archive)
+            self.assertEqual(archive.read_bytes(), b"full")
 
     def test_fallback_plans_screenplay_when_ollama_unavailable(self):
         spec = ProductionSpec(

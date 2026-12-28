@@ -8,6 +8,7 @@ import tarfile
 import urllib.request
 import urllib.error
 import platform
+from typing import Callable
 
 
 class OllamaProvisionError(RuntimeError):
@@ -72,7 +73,9 @@ def support_directory() -> Path:
     return destination
 
 
-def ensure_ollama() -> str:
+def ensure_ollama(
+    on_progress: Callable[[int, int | None], None] | None = None,
+) -> str:
     """Install the Ollama runtime automatically when a supported platform is online."""
     configured = find_ollama()
     if configured:
@@ -99,10 +102,11 @@ def ensure_ollama() -> str:
             f"Automatic Ollama installation is not available for {system}/{machine}."
         )
 
-    archive = destination / ("ollama-runtime.zip" if url.endswith(".zip") else "ollama-runtime.archive")
+    archive = destination / (
+        "ollama-runtime.zip" if url.endswith(".zip") else "ollama-runtime.archive"
+    )
     try:
-        with urllib.request.urlopen(url, timeout=1800) as response, archive.open("wb") as file:
-            shutil.copyfileobj(response, file, length=1024 * 1024)
+        _download_archive(url, archive, on_progress)
     except (OSError, urllib.error.URLError) as error:
         raise OllamaProvisionError(
             "Ollama could not be downloaded. Check network access and retry."
@@ -142,3 +146,55 @@ def ensure_ollama() -> str:
             archive.unlink(missing_ok=True)
             return str(candidate)
     raise OllamaProvisionError("Ollama downloaded but its executable was not found.")
+
+
+def _download_archive(
+    url: str,
+    archive: Path,
+    on_progress: Callable[[int, int | None], None] | None = None,
+) -> None:
+    partial = archive.with_suffix(archive.suffix + ".part")
+    offset = partial.stat().st_size if partial.exists() else 0
+    headers = {"Range": f"bytes={offset}-"} if offset else {}
+    request = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(request, timeout=1800) as response:
+        status = response.getcode()
+        append = bool(offset and status == 206)
+        if append:
+            content_range = response.headers.get("Content-Range", "")
+            if not content_range.startswith(f"bytes {offset}-"):
+                raise OllamaProvisionError(
+                    "Ollama download server returned an invalid resume range."
+                )
+            total_text = content_range.rsplit("/", 1)[-1]
+            total = int(total_text) if total_text.isdigit() else None
+        else:
+            offset = 0
+            total = None
+            content_length = response.headers.get("Content-Length")
+            if content_length and content_length.isdigit():
+                total = int(content_length)
+        if total is not None:
+            available = shutil.disk_usage(archive.parent).free
+            remaining = total - offset
+            if remaining > available - 256 * 1024 * 1024:
+                raise OllamaProvisionError(
+                    "Not enough free disk space to download Ollama safely. "
+                    "Free space and retry."
+                )
+
+        downloaded = offset
+        mode = "ab" if append else "wb"
+        with partial.open(mode) as file:
+            while chunk := response.read(1024 * 1024):
+                file.write(chunk)
+                downloaded += len(chunk)
+                if on_progress:
+                    on_progress(downloaded, total)
+            file.flush()
+            os.fsync(file.fileno())
+    if total is not None and downloaded != total:
+        raise OllamaProvisionError(
+            "Ollama download was interrupted. Retry to resume it."
+        )
+    partial.replace(archive)

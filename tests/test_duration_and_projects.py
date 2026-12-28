@@ -1,8 +1,11 @@
+import io
+import json
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from golden_age_studios.audio import synthesize_dialogue
 from golden_age_studios.duration import parse_duration
@@ -10,6 +13,7 @@ from golden_age_studios.media import MediaError, export_concatenated_production
 from golden_age_studios.models import Project, ProductionPlan, ProductionSpec, Scene
 from golden_age_studios.project_store import ProjectStore
 from golden_age_studios.character_store import CharacterStore
+from golden_age_studios.comfyui_provider import ComfyUIProvider
 from golden_age_studios.local_provider import LocalCinematicProvider
 from golden_age_studios.media import probe_media
 from golden_age_studios.secret_store import SecretStore
@@ -17,6 +21,85 @@ from golden_age_studios.audio_assets import CURATED_TRACKS, generate_cc0_track, 
 from golden_age_studios.quality_control import analyze_media
 from golden_age_studios.settings import AppSettings, SettingsStore
 from golden_age_studios.video_providers import discover_video_providers
+
+
+class ComfyUIProviderTests(unittest.TestCase):
+    def test_scene_prompt_and_character_references_are_submitted_to_workflow(self):
+        class Response(io.BytesIO):
+            def __init__(self, content: bytes):
+                super().__init__(content)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                self.close()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            references = [root / "front.png", root / "side.png"]
+            for path in references:
+                path.write_bytes(b"image-data")
+            workflow_path = root / "workflow.json"
+            workflow_path.write_text(
+                json.dumps(
+                    {
+                        "text": {"inputs": {"text": "{{PROMPT}}"}},
+                        "ref1": {"inputs": {"image": "{{REFERENCE_IMAGE}}"}},
+                        "ref2": {"inputs": {"image": "{{REFERENCE_IMAGE_2}}"}},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            project = Project.create(
+                "Reference test",
+                ProductionSpec(
+                    prompt="A complete scene.",
+                    duration_seconds=5,
+                    visual_style="Live-action",
+                    characters=[
+                        {
+                            "name": "Mara",
+                            "description": "Blue coat and round glasses.",
+                            "reference_images": [str(path) for path in references],
+                        }
+                    ],
+                ),
+            )
+            scene = Scene(
+                "scene-1",
+                "Mara discovers the signal.",
+                5,
+                characters=["Mara"],
+                location="Workshop",
+            )
+            output_video = b"v" * 128
+            responses = [
+                Response(b'{"name":"front.png"}'),
+                Response(b'{"name":"side.png"}'),
+                Response(b'{"prompt_id":"job-1"}'),
+                Response(
+                    b'{"job-1":{"status":{"status_str":"success"},'
+                    b'"outputs":{"save":{"videos":[{"filename":"out.mp4"}]}}}}'
+                ),
+                Response(output_video),
+            ]
+            with patch(
+                "golden_age_studios.comfyui_provider.urllib.request.urlopen",
+                side_effect=responses,
+            ) as urlopen, patch("golden_age_studios.comfyui_provider.time.sleep"):
+                result = ComfyUIProvider(
+                    "http://127.0.0.1:8188",
+                    str(workflow_path),
+                ).generate_scene(project, scene, root / "out")
+
+            self.assertEqual(result.read_bytes(), output_video)
+            self.assertEqual(urlopen.call_count, 5)
+            prompt_request = urlopen.call_args_list[2].args[0]
+            workflow = json.loads(prompt_request.data)["prompt"]
+            self.assertIn("Blue coat and round glasses.", workflow["text"]["inputs"]["text"])
+            self.assertEqual(workflow["ref1"]["inputs"]["image"], "front.png")
+            self.assertEqual(workflow["ref2"]["inputs"]["image"], "side.png")
 
 
 class DurationTests(unittest.TestCase):
@@ -73,6 +156,18 @@ class ProjectTests(unittest.TestCase):
         scene = Scene("scene-1", "A meaningful scene.", 60)
         with self.assertRaisesRegex(ValueError, "not the requested"):
             ProductionPlan(scenes=[scene], duration_seconds=90)
+
+    def test_scene_ids_cannot_escape_asset_paths_or_collide(self):
+        for unsafe in ("../outside", r"..\outside", "/absolute", "scene/child"):
+            with self.subTest(scene_id=unsafe), self.assertRaisesRegex(
+                ValueError, "safe filename"
+            ):
+                Scene(unsafe, "A meaningful scene.", 1)
+
+        scene = Scene("scene-1", "A meaningful scene.", 1)
+        duplicate = Scene("scene-1", "Another meaningful scene.", 1)
+        with self.assertRaisesRegex(ValueError, "duplicate scene IDs"):
+            ProductionPlan(scenes=[scene, duplicate], duration_seconds=2)
 
     def test_project_and_plan_survive_resume_round_trip(self):
         spec = ProductionSpec(prompt="A complete story.", duration_seconds=90 * 60)
