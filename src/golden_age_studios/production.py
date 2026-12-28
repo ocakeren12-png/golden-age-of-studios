@@ -6,6 +6,7 @@ from .media import MediaError, export_concatenated_production, probe_media
 from .models import Project, Scene
 from .project_store import ProjectStore
 from .video_providers import VideoProvider, VideoProviderError
+from .quality_control import analyze_media
 
 
 class ProductionError(RuntimeError):
@@ -126,6 +127,26 @@ class ProductionEngine:
             project.error = f"Final export failed validation: {error}"
             self.store.save(project)
             raise ProductionError(project.error) from error
+
+        report = analyze_media(
+            output_path,
+            float(project.spec.duration_seconds),
+            width,
+            height,
+            float(frame_rate),
+        )
+        project.checkpoint["quality_report"] = {
+            "duration": report.duration,
+            "width": report.width,
+            "height": report.height,
+            "frame_rate": report.frame_rate,
+            "issues": list(report.issues),
+        }
+        if report.issues:
+            project.state = "failed"
+            project.error = "Quality-control issues: " + "; ".join(report.issues)
+            self.store.save(project)
+            raise ProductionError(project.error)
 
         project.export_path = str(output_path)
         project.state = "completed"

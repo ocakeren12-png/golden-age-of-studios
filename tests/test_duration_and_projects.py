@@ -14,6 +14,7 @@ from golden_age_studios.local_provider import LocalCinematicProvider
 from golden_age_studios.media import probe_media
 from golden_age_studios.secret_store import SecretStore
 from golden_age_studios.audio_assets import CURATED_TRACKS, generate_cc0_track, select_track
+from golden_age_studios.quality_control import analyze_media
 
 
 class DurationTests(unittest.TestCase):
@@ -107,6 +108,20 @@ class ProjectTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is required")
 class MediaExportTests(unittest.TestCase):
+    def test_quality_control_reports_real_media_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            clip = Path(directory) / "quality.mp4"
+            subprocess.run([
+                "ffmpeg", "-y", "-v", "error",
+                "-f", "lavfi", "-i", "color=c=0x202020:s=320x180:r=24:d=2",
+                "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+                "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", str(clip),
+            ], check=True)
+            report = analyze_media(clip, 2.0, 320, 180, 24.0)
+            self.assertEqual(report.width, 320)
+            self.assertEqual(report.height, 180)
+            self.assertLessEqual(abs(report.duration - 2.0), 0.10)
     def test_real_media_is_exported_and_verified_at_requested_runtime(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
