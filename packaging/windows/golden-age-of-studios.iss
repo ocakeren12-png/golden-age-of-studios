@@ -9,15 +9,15 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 DefaultDirName={autopf}\Golden Age Interactive\{#AppName}
 DefaultGroupName={#AppName}
-OutputDir=dist
+OutputDir=..\..\dist
 OutputBaseFilename=Golden-Age-of-Studios-Setup
-SetupIconFile=assets\golden-age-of-studios.ico
+SetupIconFile=..\..\assets\golden-age-of-studios.ico
 Compression=lzma
 SolidCompression=yes
 
 [Files]
-Source:"dist\{#AppExe}"; DestDir:"{app}"; Flags:ignoreversion
-Source:"assets\golden-age-of-studios.ico"; DestDir:"{app}"
+Source:"..\..\dist\{#AppExe}"; DestDir:"{app}"; Flags:ignoreversion
+Source:"..\..\assets\golden-age-of-studios.ico"; DestDir:"{app}"
 
 [Icons]
 Name:"{group}\{#AppName}"; Filename:"{app}\{#AppExe}"
