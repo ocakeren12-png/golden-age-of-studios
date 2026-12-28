@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.goldenageinteractive.goldenagestudios</id>
+  <name>Golden Age of Studios</name>
+  <summary>AI-powered film and television production studio</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>Golden Age of Studios provides local screenplay planning, persistent production queues, character management, scene validation, and FFmpeg export.</p>
+  </description>
+  <launchable type="desktop-id">golden-age-of-studios.desktop</launchable>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+  </categories>
+</component>

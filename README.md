@@ -24,6 +24,7 @@ The interface follows the company's black-and-metallic-gold identity. Neonverse 
 - Real local scene rendering with FFmpeg, optional reference-image motion, scene text, ambience, and synthesized dialogue.
 - Provider plugin discovery plus an explicit ComfyUI integration contract.
 - Cross-platform test and release workflows for Windows `.exe`, macOS `.dmg`, Linux `.AppImage`, and Linux `.deb`.
+- Linux executable and DEB have been built and smoke-tested in this repository environment; AppImage packaging was generated and DEB/AppStream metadata verified.
 
 ## Important limitations
 
