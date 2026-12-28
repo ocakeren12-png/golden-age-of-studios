@@ -58,15 +58,16 @@ No commercial provider is enabled by default. A provider must be implemented aga
 
 ## Development and release
 
-Linux v0.2.0 release artifacts are available on the [GitHub Releases page](https://github.com/ocakeren12-png/golden-age-of-studios/releases/tag/v0.2.0):
+v0.2.2 release artifacts are available on the [GitHub Releases page](https://github.com/ocakeren12-png/golden-age-of-studios/releases/tag/v0.2.2):
 
-- [Linux executable](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.0/golden-age-of-studios)
-- [Linux DEB](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.0/golden-age-of-studios-0.2.0-amd64.deb)
-- [Linux AppImage](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.0/Golden-Age-of-Studios-x86_64.AppImage)
+- [Windows EXE installer](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.2/Golden-Age-of-Studios-Setup.exe)
+- [macOS DMG](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.2/Golden-Age-of-Studios.dmg)
+- [Linux DEB](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.2/golden-age-of-studios-0.2.2-amd64.deb)
+- [Linux AppImage](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.2/Golden-Age-of-Studios-x86_64.AppImage)
 
 - [Contributing](CONTRIBUTING.md)
 - [Cross-platform release status](docs/CROSS_PLATFORM_RELEASES.md)
 - [Testing](docs/TESTING.md)
 - [License](LICENSE)
 
-The Linux executable was smoke-tested under Xvfb, and the Linux DEB and AppImage packages were built locally. Windows and macOS release builders are configured as GitHub Actions workflows but require repository workflow approval and target-OS signing credentials/verification before they are published as release artifacts.
+The Linux executable was smoke-tested under Xvfb. Windows, macOS, Linux AppImage, and Linux DEB release jobs build and publish through the verified GitHub Actions workflow. Signed/notarized macOS and Windows release credentials remain optional maintainer release settings.
