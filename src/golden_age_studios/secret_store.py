@@ -45,6 +45,11 @@ class SecretStore:
             return {}
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return {}
-        return data if isinstance(data, dict) else {}
+        except (OSError, json.JSONDecodeError) as error:
+            raise ValueError(f"Could not read provider secrets at {self.path}: {error}") from error
+        if not isinstance(data, dict) or any(
+            not isinstance(key, str) or not isinstance(value, str)
+            for key, value in data.items()
+        ):
+            raise ValueError(f"Provider secrets at {self.path} have an invalid format.")
+        return data

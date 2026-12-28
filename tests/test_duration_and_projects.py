@@ -18,12 +18,13 @@ from golden_age_studios.character_store import CharacterStore
 from golden_age_studios.comfyui_provider import ComfyUIProvider
 from golden_age_studios.local_provider import LocalCinematicProvider
 from golden_age_studios.production import ProductionEngine
+from golden_age_studios.remote_provider import OpenAICompatibleVideoProvider
 from golden_age_studios.media import probe_media
 from golden_age_studios.secret_store import SecretStore
 from golden_age_studios.audio_assets import CURATED_TRACKS, generate_cc0_track, select_track
 from golden_age_studios.quality_control import analyze_media
 from golden_age_studios.settings import AppSettings, SettingsStore
-from golden_age_studios.video_providers import discover_video_providers
+from golden_age_studios.video_providers import VideoProviderError, discover_video_providers
 from golden_age_studios.paths import user_config_directory, user_data_directory
 
 
@@ -104,6 +105,49 @@ class ComfyUIProviderTests(unittest.TestCase):
             self.assertIn("Blue coat and round glasses.", workflow["text"]["inputs"]["text"])
             self.assertEqual(workflow["ref1"]["inputs"]["image"], "front.png")
             self.assertEqual(workflow["ref2"]["inputs"]["image"], "side.png")
+
+
+class RemoteVideoProviderTests(unittest.TestCase):
+    def test_remote_video_job_uses_saved_key_and_downloads_completed_output(self):
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                self.close()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            secrets = SecretStore(root / "secrets.json")
+            secrets.set("remote_video_provider", "unit-test-key")
+            responses = [
+                Response(b'{"id":"job-1"}'),
+                Response(b'{"status":"completed","download_url":"https://cdn.example.test/out.mp4"}'),
+                Response(b"v" * 128),
+            ]
+            project = Project.create(
+                "Remote test",
+                ProductionSpec("A complete scene.", 4, visual_style="Film look"),
+            )
+            scene = Scene("scene-1", "A character enters the room.", 4)
+            with patch(
+                "golden_age_studios.remote_provider.urllib.request.urlopen",
+                side_effect=responses,
+            ) as urlopen, patch("golden_age_studios.remote_provider.time.sleep"):
+                output = OpenAICompatibleVideoProvider(
+                    "https://api.example.test",
+                    secret_store=secrets,
+                ).generate_scene(project, scene, root / "scenes")
+
+            self.assertEqual(output.read_bytes(), b"v" * 128)
+            create_request = urlopen.call_args_list[0].args[0]
+            self.assertEqual(
+                create_request.get_header("Authorization"),
+                "Bearer unit-test-key",
+            )
+            request_payload = json.loads(create_request.data)
+            self.assertEqual(request_payload["duration"], 4)
+            self.assertIn("A character enters the room.", request_payload["prompt"])
 
 
 class DurationTests(unittest.TestCase):
@@ -201,6 +245,26 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(store.get("remote_video_provider"), "test-secret")
             mode = store.path.stat().st_mode & 0o777
             self.assertEqual(mode, 0o600)
+
+    def test_provider_secret_store_reports_corrupt_secret_data(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "secrets.json"
+            path.write_text("{", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Could not read provider secrets"):
+                SecretStore(path).get("remote_video_provider")
+
+    def test_remote_provider_requires_tls_for_non_local_hosts(self):
+        spec = ProductionSpec("A remote scene.", 1)
+        project = Project.create("Remote URL test", spec)
+        scene = Scene("scene-1", "A remote scene.", 1)
+        with tempfile.TemporaryDirectory() as directory:
+            secret_store = SecretStore(Path(directory) / "secrets.json")
+            provider = OpenAICompatibleVideoProvider(
+                "http://video.example.com",
+                secret_store=secret_store,
+            )
+            with self.assertRaisesRegex(VideoProviderError, "must use HTTPS"):
+                provider.generate_scene(project, scene, Path(directory))
     def test_plan_requires_exact_requested_runtime(self):
         scene = Scene("scene-1", "A meaningful scene.", 60)
         with self.assertRaisesRegex(ValueError, "not the requested"):

@@ -1441,9 +1441,32 @@ class StudiosApp:
             "",
         )
         self.provider_key_entry.configure(show="•")
+        try:
+            has_saved_key = bool(self.secret_store.get("remote_video_provider"))
+        except ValueError as error:
+            messagebox.showerror("Provider secrets unavailable", str(error), parent=self.root)
+            has_saved_key = False
+        self.saved_key_status = tk.Label(
+            self.content,
+            text="A remote provider key is saved." if has_saved_key else "No remote provider key is saved.",
+            bg=COLORS["background"],
+            fg=COLORS["muted"],
+            font=("Arial", 9),
+        )
+        self.saved_key_status.pack(anchor="w", padx=38, pady=(0, 8))
         row = tk.Frame(self.content, bg=COLORS["background"])
         row.pack(anchor="w", padx=36, pady=8)
         self._action_button(row, "SAVE SETTINGS", self._save_settings).pack(side="left")
+        tk.Button(
+            row,
+            text="REMOVE SAVED KEY",
+            command=self._remove_provider_key,
+            bg=COLORS["surface_raised"],
+            fg=COLORS["red"],
+            relief="flat",
+            padx=12,
+            pady=11,
+        ).pack(side="left", padx=8)
         tk.Button(
             row,
             text="CHECK OLLAMA",
@@ -1523,6 +1546,22 @@ class StudiosApp:
                 "Invalid Ollama URL", "Use an http:// or https:// URL.", parent=self.root
             )
             return
+        if settings.provider_type == "remote" and not settings.provider_url.startswith("https://"):
+            messagebox.showerror(
+                "Secure provider URL required",
+                "Remote video providers must use HTTPS to protect API keys.",
+                parent=self.root,
+            )
+            return
+        if settings.provider_type == "comfyui" and not settings.provider_url.startswith(
+            ("http://", "https://")
+        ):
+            messagebox.showerror(
+                "Invalid ComfyUI URL",
+                "Use an http:// or https:// ComfyUI address.",
+                parent=self.root,
+            )
+            return
         try:
             self.settings_store.save(settings)
             provider_key = getattr(self, "provider_key_entry", None)
@@ -1535,6 +1574,24 @@ class StudiosApp:
             return
         self.settings = settings
         self.settings_status.configure(text="Settings saved.")
+        if hasattr(self, "saved_key_status"):
+            self.saved_key_status.configure(
+                text=(
+                    "A remote provider key is saved."
+                    if self.secret_store.get("remote_video_provider")
+                    else "No remote provider key is saved."
+                )
+            )
+
+    def _remove_provider_key(self) -> None:
+        try:
+            self.secret_store.delete("remote_video_provider")
+            self.provider_key_entry.delete(0, "end")
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Provider key not removed", str(error), parent=self.root)
+            return
+        self.saved_key_status.configure(text="No remote provider key is saved.")
+        self.settings_status.configure(text="Remote provider key removed.")
 
     def _check_ollama(self) -> None:
         self.settings_status.configure(text="Checking Ollama…", fg=COLORS["gold"])

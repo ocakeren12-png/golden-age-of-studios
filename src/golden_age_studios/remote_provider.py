@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+import urllib.parse
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -14,13 +15,29 @@ from .video_providers import VideoProviderError
 class OpenAICompatibleVideoProvider:
     name = "OpenAI-compatible video provider"
 
-    def __init__(self, base_url: str, api_key_service: str = "remote_video_provider") -> None:
+    def __init__(
+        self,
+        base_url: str,
+        api_key_service: str = "remote_video_provider",
+        secret_store: SecretStore | None = None,
+    ) -> None:
         self.base_url = base_url.rstrip("/")
-        self.api_key = SecretStore().get(api_key_service)
+        self.api_key = (secret_store or SecretStore()).get(api_key_service)
 
     def generate_scene(self, project: Project, scene: Scene, output_dir: Path) -> Path:
         if not self.base_url:
             raise VideoProviderError("A remote video provider URL is not configured.")
+        parsed_url = urllib.parse.urlsplit(self.base_url)
+        if parsed_url.scheme != "https" and parsed_url.hostname not in (
+            "localhost",
+            "127.0.0.1",
+            "::1",
+        ):
+            raise VideoProviderError(
+                "Remote video provider URLs must use HTTPS to protect the API key."
+            )
+        if parsed_url.scheme not in ("http", "https") or not parsed_url.hostname:
+            raise VideoProviderError("The remote video provider URL is invalid.")
         if not self.api_key:
             raise VideoProviderError(
                 "The remote video provider API key is missing. Connect it in Settings."
@@ -75,6 +92,15 @@ class OpenAICompatibleVideoProvider:
                 download_url = status.get("download_url") or status.get("url")
                 if not download_url:
                     raise VideoProviderError("Remote provider completed without an output URL.")
+                parsed_download = urllib.parse.urlsplit(str(download_url))
+                if parsed_download.scheme != "https" and parsed_download.hostname not in (
+                    "localhost",
+                    "127.0.0.1",
+                    "::1",
+                ):
+                    raise VideoProviderError(
+                        "Remote scene downloads must use HTTPS to protect production media."
+                    )
                 try:
                     with urllib.request.urlopen(download_url, timeout=600) as response:
                         data = response.read()
