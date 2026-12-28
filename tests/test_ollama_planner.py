@@ -190,6 +190,22 @@ class OllamaPlannerTests(unittest.TestCase):
         self.assertEqual(sum(scene.duration_seconds for scene in plan.scenes), 600)
         self.assertTrue(all(scene.description for scene in plan.scenes))
 
+    def test_offline_fallback_extracts_fountain_character_cues_and_dialogue(self):
+        screenplay = (
+            "INT. STATION - NIGHT\n\n"
+            "MARA\n(whispering)\nThe signal is here.\n\n"
+            "JONAH\nWhat signal?\n"
+        )
+        spec = ProductionSpec(prompt=screenplay, duration_seconds=300)
+        plan = ProductionPlanner(OllamaClient("http://127.0.0.1:1"), "").create_plan(spec)
+        self.assertEqual(
+            plan.scenes[0].dialogue,
+            [
+                {"character": "Mara", "line": "The signal is here."},
+                {"character": "Jonah", "line": "What signal?"},
+            ],
+        )
+
     def test_long_offline_fallback_preserves_each_screenplay_scene_once(self):
         screenplay = (
             "INT. LAB - NIGHT\nMara finds a radio.\n\n"

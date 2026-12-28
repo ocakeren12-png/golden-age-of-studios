@@ -134,14 +134,7 @@ class ProductionPlanner:
         for index, block in enumerate(blocks):
             duration = base_duration + (1 if index < extra_seconds else 0)
 
-            dialogue = []
-            for line in block.splitlines():
-                if ":" in line:
-                    character, spoken = line.split(":", 1)
-                    character = character.strip()
-                    spoken = spoken.strip()
-                    if character and spoken and len(character) < 80:
-                        dialogue.append({"character": character, "line": spoken})
+            dialogue = self._extract_dialogue(block)
 
             location = ""
             if block.upper().startswith(("INT.", "EXT.", "INT/EXT.")):
@@ -161,6 +154,62 @@ class ProductionPlanner:
             scenes=scenes,
             duration_seconds=spec.duration_seconds,
             summary="Deterministic screenplay segmentation plan (Ollama unavailable).",
+        )
+
+    @staticmethod
+    def _extract_dialogue(block: str) -> list[dict[str, str]]:
+        lines = block.splitlines()
+        dialogue = []
+        index = 0
+        while index < len(lines):
+            line = lines[index].strip()
+            if ":" in line:
+                character, spoken = line.split(":", 1)
+                character = character.strip()
+                spoken = spoken.strip()
+                if character and spoken and len(character) < 80:
+                    dialogue.append({"character": character, "line": spoken})
+            elif ProductionPlanner._is_character_cue(line):
+                character = line.split("(", 1)[0].strip().title()
+                spoken_lines = []
+                cursor = index + 1
+                while cursor < len(lines) and not lines[cursor].strip():
+                    cursor += 1
+                if cursor < len(lines) and lines[cursor].strip().startswith("("):
+                    cursor += 1
+                    while cursor < len(lines) and not lines[cursor].strip():
+                        cursor += 1
+                while cursor < len(lines) and lines[cursor].strip():
+                    if ProductionPlanner._is_character_cue(lines[cursor].strip()):
+                        break
+                    spoken_lines.append(lines[cursor].strip())
+                    cursor += 1
+                spoken = " ".join(spoken_lines)
+                if spoken:
+                    dialogue.append({"character": character, "line": spoken})
+            index += 1
+        return dialogue
+
+    @staticmethod
+    def _is_character_cue(line: str) -> bool:
+        normalized = line.strip()
+        if not normalized or normalized != normalized.upper() or len(normalized) > 48:
+            return False
+        if normalized.startswith(("INT.", "EXT.", "INT/EXT.", "I/E.")):
+            return False
+        if normalized in {
+            "CUT TO:",
+            "FADE IN:",
+            "FADE OUT.",
+            "SMASH CUT TO:",
+            "DISSOLVE TO:",
+        }:
+            return False
+        name = normalized.split("(", 1)[0].strip()
+        return (
+            1 <= len(name.split()) <= 4
+            and bool(re.fullmatch(r"[A-Z][A-Z0-9' .-]*", name))
+            and not name.endswith((".", "!", "?", ":"))
         )
 
     @staticmethod
