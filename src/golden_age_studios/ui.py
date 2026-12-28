@@ -1408,9 +1408,14 @@ class StudiosApp:
         self.ollama_url_entry = self._entry(
             self.content, "Ollama URL", self.settings.ollama_url
         )
-        self.ollama_model_entry = self._entry(
-            self.content, "Installed Ollama model name", self.settings.ollama_model
+        self._label(self.content, "Installed Ollama model")
+        self.ollama_model_entry = ttk.Combobox(
+            self.content,
+            values=(self.settings.ollama_model,) if self.settings.ollama_model else (),
+            state="readonly",
         )
+        self.ollama_model_entry.set(self.settings.ollama_model)
+        self.ollama_model_entry.pack(fill="x", padx=36, pady=(6, 12), ipady=5)
         self._label(self.content, "Video provider")
         self.provider_type_box = ttk.Combobox(
             self.content,
@@ -1603,8 +1608,7 @@ class StudiosApp:
     def _check_ollama_worker(self, base_url: str) -> None:
         try:
             models = OllamaClient(base_url).list_models()
-            detail = "Installed models: " + (", ".join(models) if models else "none")
-            self.events.put(("ollama", "", detail))
+            self.events.put(("ollama_models", "", json.dumps(models)))
         except OllamaError as error:
             self.events.put(("ollama_error", "", str(error)))
 
@@ -1625,6 +1629,18 @@ class StudiosApp:
                 self.settings_status.configure(
                     text=detail,
                     fg=COLORS["gold"] if event == "ollama" else COLORS["red"],
+                )
+            elif event == "ollama_models" and hasattr(self, "settings_status"):
+                models = json.loads(detail)
+                selected = self.ollama_model_entry.get()
+                options = list(models)
+                if selected and selected not in options:
+                    options.append(selected)
+                self.ollama_model_entry.configure(values=options)
+                self.ollama_model_entry.set(selected if selected in options else (options[0] if options else ""))
+                self.settings_status.configure(
+                    text="Installed models: " + (", ".join(models) if models else "none"),
+                    fg=COLORS["gold"],
                 )
             elif event in ("onboarding", "onboarding_error", "onboarding_progress") and hasattr(self, "onboarding_status"):
                 self.onboarding_status.configure(
