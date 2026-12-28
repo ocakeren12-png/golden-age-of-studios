@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import time
 import urllib.parse
 import urllib.error
@@ -101,17 +103,40 @@ class OpenAICompatibleVideoProvider:
                     raise VideoProviderError(
                         "Remote scene downloads must use HTTPS to protect production media."
                     )
-                try:
-                    with urllib.request.urlopen(download_url, timeout=600) as response:
-                        data = response.read()
-                except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError) as error:
-                    raise VideoProviderError(f"Remote scene download failed: {error}") from error
                 output_dir.mkdir(parents=True, exist_ok=True)
                 output_path = output_dir / f"{scene.scene_id}.mp4"
-                if len(data) < 100:
-                    raise VideoProviderError("Remote provider returned no usable media.")
-                output_path.write_bytes(data)
-                return output_path
+                temporary_path: Path | None = None
+                try:
+                    with urllib.request.urlopen(download_url, timeout=600) as response:
+                        with tempfile.NamedTemporaryFile(
+                            dir=output_dir,
+                            prefix=f".{scene.scene_id}.",
+                            suffix=".part",
+                            delete=False,
+                        ) as media_file:
+                            temporary_path = Path(media_file.name)
+                            while chunk := response.read(1024 * 1024):
+                                media_file.write(chunk)
+                    if temporary_path.stat().st_size < 100:
+                        raise VideoProviderError(
+                            "Remote provider returned no usable media."
+                        )
+                    os.replace(temporary_path, output_path)
+                    return output_path
+                except VideoProviderError:
+                    raise
+                except (
+                    urllib.error.HTTPError,
+                    urllib.error.URLError,
+                    TimeoutError,
+                    OSError,
+                ) as error:
+                    raise VideoProviderError(
+                        f"Remote scene download failed: {error}"
+                    ) from error
+                finally:
+                    if temporary_path is not None:
+                        temporary_path.unlink(missing_ok=True)
             time.sleep(5)
         raise VideoProviderError(
             f"Remote video provider timed out for scene {scene.scene_id}."

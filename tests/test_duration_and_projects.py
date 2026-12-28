@@ -110,6 +110,14 @@ class ComfyUIProviderTests(unittest.TestCase):
 class RemoteVideoProviderTests(unittest.TestCase):
     def test_remote_video_job_uses_saved_key_and_downloads_completed_output(self):
         class Response(io.BytesIO):
+            def __init__(self, content: bytes):
+                super().__init__(content)
+                self.read_sizes = []
+
+            def read(self, size=-1):
+                self.read_sizes.append(size)
+                return super().read(size)
+
             def __enter__(self):
                 return self
 
@@ -120,10 +128,11 @@ class RemoteVideoProviderTests(unittest.TestCase):
             root = Path(directory)
             secrets = SecretStore(root / "secrets.json")
             secrets.set("remote_video_provider", "unit-test-key")
+            media_response = Response(b"v" * 128)
             responses = [
                 Response(b'{"id":"job-1"}'),
                 Response(b'{"status":"completed","download_url":"https://cdn.example.test/out.mp4"}'),
-                Response(b"v" * 128),
+                media_response,
             ]
             project = Project.create(
                 "Remote test",
@@ -148,6 +157,48 @@ class RemoteVideoProviderTests(unittest.TestCase):
             request_payload = json.loads(create_request.data)
             self.assertEqual(request_payload["duration"], 4)
             self.assertIn("A character enters the room.", request_payload["prompt"])
+            self.assertTrue(media_response.read_sizes)
+            self.assertTrue(all(0 < size <= 1024 * 1024 for size in media_response.read_sizes))
+            self.assertFalse(list((root / "scenes").glob("*.part")))
+
+    def test_failed_remote_download_preserves_existing_scene_file(self):
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                self.close()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scenes = root / "scenes"
+            scenes.mkdir()
+            existing = scenes / "scene-1.mp4"
+            existing.write_bytes(b"previous valid scene")
+            secrets = SecretStore(root / "secrets.json")
+            secrets.set("remote_video_provider", "unit-test-key")
+            responses = [
+                Response(b'{"id":"job-1"}'),
+                Response(b'{"status":"completed","download_url":"https://cdn.example.test/out.mp4"}'),
+                Response(b"too short"),
+            ]
+            project = Project.create(
+                "Remote recovery test",
+                ProductionSpec("A complete scene.", 4),
+            )
+            scene = Scene("scene-1", "A character enters the room.", 4)
+            with patch(
+                "golden_age_studios.remote_provider.urllib.request.urlopen",
+                side_effect=responses,
+            ), patch("golden_age_studios.remote_provider.time.sleep"):
+                with self.assertRaisesRegex(VideoProviderError, "no usable media"):
+                    OpenAICompatibleVideoProvider(
+                        "https://api.example.test",
+                        secret_store=secrets,
+                    ).generate_scene(project, scene, scenes)
+
+            self.assertEqual(existing.read_bytes(), b"previous valid scene")
+            self.assertFalse(list(scenes.glob("*.part")))
 
 
 class DurationTests(unittest.TestCase):
