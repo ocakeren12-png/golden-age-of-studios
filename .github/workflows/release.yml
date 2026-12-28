@@ -63,8 +63,8 @@ jobs:
         with:
           name: linux-installers
           path: |
-            dist/*.AppImage
-            dist/*.deb
+            dist/Golden-Age-of-Studios-x86_64.AppImage
+            dist/golden-age-of-studios-*.deb
 
   publish:
     if: startsWith(github.ref, 'refs/tags/')
