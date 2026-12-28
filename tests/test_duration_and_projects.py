@@ -12,6 +12,7 @@ from golden_age_studios.project_store import ProjectStore
 from golden_age_studios.character_store import CharacterStore
 from golden_age_studios.local_provider import LocalCinematicProvider
 from golden_age_studios.media import probe_media
+from golden_age_studios.secret_store import SecretStore
 
 
 class DurationTests(unittest.TestCase):
@@ -27,6 +28,13 @@ class DurationTests(unittest.TestCase):
 
 
 class ProjectTests(unittest.TestCase):
+    def test_provider_secret_store_round_trip_and_permissions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SecretStore(Path(directory) / "secrets.json")
+            store.set("remote_video_provider", "test-secret")
+            self.assertEqual(store.get("remote_video_provider"), "test-secret")
+            mode = store.path.stat().st_mode & 0o777
+            self.assertEqual(mode, 0o600)
     def test_plan_requires_exact_requested_runtime(self):
         scene = Scene("scene-1", "A meaningful scene.", 60)
         with self.assertRaisesRegex(ValueError, "not the requested"):

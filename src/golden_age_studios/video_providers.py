@@ -27,10 +27,20 @@ class ProviderInfo:
 
 def discover_video_providers() -> list[ProviderInfo]:
     from .local_provider import LocalCinematicProvider
+    from .remote_provider import OpenAICompatibleVideoProvider
+    import os
 
     providers: list[ProviderInfo] = [
         ProviderInfo(name="Local cinematic renderer", provider=LocalCinematicProvider())
     ]
+    remote_url = os.environ.get("GAS_VIDEO_PROVIDER_URL", "")
+    if remote_url:
+        providers.append(
+            ProviderInfo(
+                name="OpenAI-compatible video provider",
+                provider=OpenAICompatibleVideoProvider(remote_url),
+            )
+        )
     try:
         candidates = entry_points(group="golden_age_studios.video_providers")
     except TypeError:

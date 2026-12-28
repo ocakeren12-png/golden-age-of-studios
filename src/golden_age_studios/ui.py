@@ -12,6 +12,7 @@ from tkinter import simpledialog
 from .character_store import CharacterStore
 from .comfyui_provider import ComfyUIProvider
 from .ollama_manager import ensure_ollama, OllamaProvisionError, start_ollama
+from .secret_store import SecretStore
 from .duration import parse_duration
 from .models import Project, ProductionSpec
 from .ollama import OllamaClient, OllamaError
@@ -54,6 +55,7 @@ class StudiosApp:
 
         self.store = ProjectStore()
         self.character_store = CharacterStore()
+        self.secret_store = SecretStore()
         self.settings_store = SettingsStore()
         self.settings = self.settings_store.load()
         for saved_project in self.store.list_projects():
@@ -760,6 +762,28 @@ class StudiosApp:
             pady=4,
         )
         remove.pack(anchor="e")
+        controls = tk.Frame(card, bg=COLORS["surface"])
+        controls.pack(anchor="e", pady=(4, 0))
+        tk.Button(
+            controls,
+            text="Up",
+            command=lambda current=card: self._move_episode_card(current, -1),
+            bg=COLORS["surface_raised"],
+            fg=COLORS["text"],
+            relief="flat",
+            padx=8,
+            pady=4,
+        ).pack(side="left", padx=2)
+        tk.Button(
+            controls,
+            text="Down",
+            command=lambda current=card: self._move_episode_card(current, 1),
+            bg=COLORS["surface_raised"],
+            fg=COLORS["text"],
+            relief="flat",
+            padx=8,
+            pady=4,
+        ).pack(side="left", padx=2)
         self.episode_cards.append({
             "frame": card,
             "title": title,
@@ -776,6 +800,23 @@ class StudiosApp:
             if card["frame"] is frame:
                 card["frame"].destroy()
                 self.episode_cards.pop(index)
+                return
+
+    def _move_episode_card(self, frame: tk.Frame, offset: int) -> None:
+        for index, card in enumerate(self.episode_cards):
+            if card["frame"] is frame:
+                target = index + offset
+                if target < 0 or target >= len(self.episode_cards):
+                    return
+                self.episode_cards[index], self.episode_cards[target] = (
+                    self.episode_cards[target],
+                    self.episode_cards[index],
+                )
+                card["frame"].pack_forget()
+                target_card = self.episode_cards[index]
+                target_card["frame"].pack_forget()
+                for ordered in self.episode_cards:
+                    ordered["frame"].pack(fill="x", pady=4)
                 return
 
     def _start_production(self) -> None:
@@ -1094,6 +1135,12 @@ class StudiosApp:
         self.provider_url_entry = self._entry(
             self.content, "ComfyUI provider URL (optional)", self.settings.provider_url
         )
+        self.provider_key_entry = self._entry(
+            self.content,
+            "Remote provider API key (stored locally)",
+            "",
+        )
+        self.provider_key_entry.configure(show="•")
         row = tk.Frame(self.content, bg=COLORS["background"])
         row.pack(anchor="w", padx=36, pady=8)
         self._action_button(row, "SAVE SETTINGS", self._save_settings).pack(side="left")
@@ -1131,6 +1178,11 @@ class StudiosApp:
             return
         try:
             self.settings_store.save(settings)
+            provider_key = getattr(self, "provider_key_entry", None)
+            if provider_key:
+                key = provider_key.get().strip()
+                if key:
+                    self.secret_store.set("remote_video_provider", key)
         except OSError as error:
             messagebox.showerror("Settings not saved", str(error), parent=self.root)
             return
