@@ -11,6 +11,7 @@ from tkinter import simpledialog
 
 from .character_store import CharacterStore
 from .comfyui_provider import ComfyUIProvider
+from .ollama_manager import ensure_ollama, OllamaProvisionError, start_ollama
 from .duration import parse_duration
 from .models import Project, ProductionSpec
 from .ollama import OllamaClient, OllamaError
@@ -269,6 +270,15 @@ class StudiosApp:
 
     def _onboarding_worker(self, model: str) -> None:
         try:
+            try:
+                executable = ensure_ollama()
+            except OllamaProvisionError as error:
+                raise OllamaError(str(error)) from error
+            try:
+                start_ollama(executable=executable)
+            except OllamaProvisionError:
+                if not executable:
+                    raise
             client = OllamaClient(self.settings.ollama_url)
             if not client.is_installed(model):
                 client.pull_model(model)
@@ -562,6 +572,14 @@ class StudiosApp:
         )
         self.frame_rate_box.set("24")
         self.frame_rate_box.pack(fill="x", ipady=5)
+        self._label(form, "Export format")
+        self.export_format_box = ttk.Combobox(
+            form,
+            values=("MP4", "MOV", "MKV"),
+            state="readonly",
+        )
+        self.export_format_box.set("MP4")
+        self.export_format_box.pack(fill="x", ipady=5, pady=(6, 12))
 
         self.fan_film_var = tk.BooleanVar(value=False)
         tk.Checkbutton(
@@ -842,6 +860,7 @@ class StudiosApp:
                 width=int(project.spec.resolution.split("x")[0]),
                 height=int(project.spec.resolution.split("x")[1]),
                 frame_rate=project.spec.frame_rate,
+                output_format=self.export_format_box.get().lower() if hasattr(self, "export_format_box") else "mp4",
             )
             self.events.put(("planned", project.project_id, f"Completed export: {output}"))
         except (OllamaError, PlanningError, ProductionError, VideoProviderError, OSError, ValueError) as error:

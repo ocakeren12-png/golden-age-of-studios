@@ -5,7 +5,12 @@ VERSION="${1:-0.1.0}"
 STAGE="$ROOT/dist/deb/Golden-Age-of-Studios"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/opt/golden-age-of-studios" "$STAGE/usr/bin" "$STAGE/usr/share/applications" "$STAGE/usr/share/metainfo" "$STAGE/usr/share/icons/hicolor/256x256/apps" "$STAGE/DEBIAN"
-cp -a "$ROOT/dist/golden-age-of-studios/." "$STAGE/opt/golden-age-of-studios/"
+if [ -d "$ROOT/dist/golden-age-of-studios" ]; then
+  cp -a "$ROOT/dist/golden-age-of-studios/." "$STAGE/opt/golden-age-of-studios/"
+else
+  mkdir -p "$STAGE/opt/golden-age-of-studios"
+  cp "$ROOT/dist/golden-age-of-studios" "$STAGE/opt/golden-age-of-studios/golden-age-of-studios"
+fi
 cat > "$STAGE/usr/bin/golden-age-of-studios" <<'EOF'
 #!/bin/sh
 exec /opt/golden-age-of-studios/golden-age-of-studios "$@"
