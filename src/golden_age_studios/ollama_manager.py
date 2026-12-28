@@ -19,7 +19,18 @@ class OllamaProvisionError(RuntimeError):
 
 
 def find_ollama() -> str | None:
-    return shutil.which("ollama")
+    configured = shutil.which("ollama")
+    if configured:
+        return configured
+    destination = support_directory()
+    for candidate in (
+        destination / ("ollama.exe" if platform.system() == "Windows" else "ollama"),
+        destination / "bin" / ("ollama.exe" if platform.system() == "Windows" else "ollama"),
+        destination / "ollama" / ("ollama.exe" if platform.system() == "Windows" else "ollama"),
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return None
 
 
 def start_ollama(url: str = "http://127.0.0.1:11434", executable: str | None = None) -> None:
@@ -30,11 +41,23 @@ def start_ollama(url: str = "http://127.0.0.1:11434", executable: str | None = N
             "and launch Golden Age of Studios again."
         )
     try:
+        environment = os.environ.copy()
+        executable_path = Path(executable).resolve()
+        library_roots = [
+            str(executable_path.parent),
+            str(executable_path.parent.parent / "lib"),
+            str(executable_path.parent.parent / "lib" / "ollama"),
+        ]
+        existing = environment.get("LD_LIBRARY_PATH", "")
+        environment["LD_LIBRARY_PATH"] = ":".join(
+            [path for path in library_roots if path] + ([existing] if existing else [])
+        )
         subprocess.Popen(
             [executable, "serve"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
+            env=environment,
         )
     except OSError as error:
         raise OllamaProvisionError(f"Could not start Ollama: {error}") from error
