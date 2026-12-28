@@ -58,9 +58,15 @@ No commercial provider is enabled by default. A provider must be implemented aga
 
 ## Development and release
 
+Linux v0.2.0 release artifacts are available on the [GitHub Releases page](https://github.com/ocakeren12-png/golden-age-of-studios/releases/tag/v0.2.0):
+
+- [Linux executable](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.0/golden-age-of-studios)
+- [Linux DEB](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.0/golden-age-of-studios-0.2.0-amd64.deb)
+- [Linux AppImage](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.0/Golden-Age-of-Studios-x86_64.AppImage)
+
 - [Contributing](CONTRIBUTING.md)
 - [Cross-platform release status](docs/CROSS_PLATFORM_RELEASES.md)
 - [Testing](docs/TESTING.md)
 - [License](LICENSE)
 
-This is a pre-alpha development build, not a public beta release. The UI was smoke-tested on Linux only; Windows and macOS have not been run. Windows installers, macOS DMG, Linux AppImage/DEB/RPM packages, code signing, notarization, and release artifacts have not been built or tested.
+The Linux executable was smoke-tested under Xvfb, and the Linux DEB and AppImage packages were built locally. Windows and macOS release builders are configured as GitHub Actions workflows but require repository workflow approval and target-OS signing credentials/verification before they are published as release artifacts.
