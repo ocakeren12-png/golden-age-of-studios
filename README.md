@@ -59,12 +59,12 @@ No commercial provider is enabled by default. A provider must be implemented aga
 
 ## Development and release
 
-v0.2.11 release artifacts are available on the [GitHub Releases page](https://github.com/ocakeren12-png/golden-age-of-studios/releases/tag/v0.2.11):
+v0.2.12 release artifacts are available on the [GitHub Releases page](https://github.com/ocakeren12-png/golden-age-of-studios/releases/tag/v0.2.12):
 
-- [Windows EXE installer](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.11/Golden-Age-of-Studios-Setup.exe)
-- [macOS DMG](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.11/Golden-Age-of-Studios.dmg)
-- [Linux DEB](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.11/golden-age-of-studios-0.2.11-amd64.deb)
-- [Linux AppImage](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.11/Golden-Age-of-Studios-x86_64.AppImage)
+- [Windows EXE installer](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.12/Golden-Age-of-Studios-Setup.exe)
+- [macOS DMG](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.12/Golden-Age-of-Studios.dmg)
+- [Linux DEB](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.12/golden-age-of-studios-0.2.12-amd64.deb)
+- [Linux AppImage](https://github.com/ocakeren12-png/golden-age-of-studios/releases/download/v0.2.12/Golden-Age-of-Studios-x86_64.AppImage)
 
 - [Contributing](CONTRIBUTING.md)
 - [Cross-platform release status](docs/CROSS_PLATFORM_RELEASES.md)
