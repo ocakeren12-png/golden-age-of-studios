@@ -538,6 +538,45 @@ class LocalProviderTests(unittest.TestCase):
 
 
 class ProductionRecoveryTests(unittest.TestCase):
+    def test_failed_scene_retries_before_preserving_failed_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ProjectStore(Path(directory))
+            spec = ProductionSpec(
+                prompt="A complete retry test.",
+                duration_seconds=2,
+            )
+            project = Project.create("Retry test", spec)
+            scene = Scene("scene-1", "The first retryable scene.", 2)
+            project.plan = ProductionPlan([scene], duration_seconds=2)
+            store.create(project)
+
+            class RetryProvider:
+                def __init__(self):
+                    self.attempts = 0
+
+                def generate_scene(self, project, scene, output_dir):
+                    self.attempts += 1
+                    if self.attempts < 3:
+                        raise VideoProviderError("Temporary provider interruption")
+                    return LocalCinematicProvider().generate_scene(
+                        project,
+                        scene,
+                        output_dir,
+                    )
+
+            provider = RetryProvider()
+            with patch("golden_age_studios.production.time.sleep"):
+                output = ProductionEngine(
+                    store,
+                    scene_retry_count=2,
+                ).generate_and_export(project, provider)
+
+            resumed = store.load(project.project_id)
+            self.assertTrue(output.is_file())
+            self.assertEqual(provider.attempts, 3)
+            self.assertEqual(resumed.scene_status["scene-1"], "completed")
+            self.assertEqual(resumed.state, "completed")
+
     def test_resume_reuses_completed_scenes_and_generates_only_pending_scene(self):
         with tempfile.TemporaryDirectory() as directory:
             store = ProjectStore(Path(directory))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 from .media import MediaError, export_concatenated_production, probe_media
@@ -14,8 +15,11 @@ class ProductionError(RuntimeError):
 
 
 class ProductionEngine:
-    def __init__(self, store: ProjectStore) -> None:
+    def __init__(self, store: ProjectStore, *, scene_retry_count: int = 2) -> None:
         self.store = store
+        if isinstance(scene_retry_count, bool) or scene_retry_count < 0:
+            raise ValueError("Scene retry count must be a non-negative integer.")
+        self.scene_retry_count = scene_retry_count
 
     def generate_and_export(
         self,
@@ -74,7 +78,30 @@ class ProductionEngine:
             try:
                 project.scene_status[scene.scene_id] = "generating"
                 self.store.save(project)
-                clip = provider.generate_scene(project, scene, scene_dir)
+                clip = None
+                last_error: Exception | None = None
+                for attempt in range(self.scene_retry_count + 1):
+                    try:
+                        project.checkpoint["scene_attempt"] = {
+                            "scene_id": scene.scene_id,
+                            "attempt": attempt + 1,
+                            "maximum": self.scene_retry_count + 1,
+                        }
+                        self.store.save(project)
+                        clip = provider.generate_scene(project, scene, scene_dir)
+                        break
+                    except (VideoProviderError, OSError) as error:
+                        last_error = error
+                        if attempt < self.scene_retry_count:
+                            project.scene_status[scene.scene_id] = "retrying"
+                            project.error = (
+                                f"Scene {scene.scene_id} retry {attempt + 1}/"
+                                f"{self.scene_retry_count}: {error}"
+                            )
+                            self.store.save(project)
+                            time.sleep(min(5 * (attempt + 1), 15))
+                if clip is None:
+                    raise VideoProviderError(str(last_error or "Provider returned no scene"))
             except (VideoProviderError, OSError) as error:
                 project.state = "failed"
                 project.scene_status[scene.scene_id] = "failed"
